@@ -4,7 +4,7 @@ Retrieved and verified on 2026-11-25 UTC. These five original files are research
 
 ## License and attribution
 
-Each included file is licensed separately under [Creative Commons Attribution-ShareAlike 3.0 Unported](https://creativecommons.org/licenses/by-sa/3.0/) ([legal code](https://creativecommons.org/licenses/by-sa/3.0/legalcode)). This asset license is independent of any future code license. Credit the listed author, link to the file page and license, and identify adaptations. Adaptations of the media must use the same or a compatible license. The present files have unchanged original bytes and only their local filenames differ. No endorsement is implied. Preserve original embedded credits.
+Each included file is licensed separately under [Creative Commons Attribution-ShareAlike 3.0 Unported](https://creativecommons.org/licenses/by-sa/3.0/) ([legal code](https://creativecommons.org/licenses/by-sa/3.0/legalcode)). This asset license is independent of any future code license. Credit the listed author, link to the file page and license, and identify adaptations. Adaptations of the media must use the same or a compatible license. The five source cine files have unchanged original bytes and only their local filenames differ. The additional `plax-color-mr.gif` is a resized, palette-quantized adaptation, documented in its own section below. No endorsement is implied. Preserve original embedded credits.
 
 The four CardioNetworks files have a Commons VRT permission record, ticket `2011102310008874`. Normal clips visibly credit the Department of Echocardiography, AMC / I.A.C. van der Bilt, MD. The Color Doppler clip credits the AMC Echolab, AMC, The Netherlands.
 
@@ -17,6 +17,10 @@ The four CardioNetworks files have a Commons VRT permission record, ticket `2011
 | [plax-color-mr.webm](../../research/media/plax-color-mr.webm) | PLAX, Color Doppler; PATHOLOGY: mitral-valve cleft with mitral regurgitation | CardioNetworks / Secretariat; AMC Echolab, AMC, The Netherlands | [Commons file page](https://commons.wikimedia.org/wiki/File:Cleft_of_mitral_valve_E00356_(CardioNetworks_ECHOpedia).webm) · [verified revision](https://commons.wikimedia.org/w/index.php?title=File:Cleft_of_mitral_valve_E00356_(CardioNetworks_ECHOpedia).webm&oldid=861951371) · [original bytes](https://upload.wikimedia.org/wikipedia/commons/3/3d/Cleft_of_mitral_valve_E00356_%28CardioNetworks_ECHOpedia%29.webm) |
 
 Full direct URLs, source attributions, precise dimensions/timing, retrieval date, byte counts, and SHA-256 digests are recorded in [manifest.json](../../research/media/manifest.json). WebM files were decoded with ffprobe/ffmpeg; representative frames of Color and A4C were visually inspected. The A4C GIF has also been visually inspected. A scanner date, ECG, vendor mark, and institutional credits may be embedded; keep them distinct from simulator-generated annotations. Source clinical descriptions have not undergone independent clinical adjudication.
+
+### A4C GIF timing caveat
+
+The A4C source page describes an approximately 0.6-second loop, but the original GIF encodes 20 frame delays summing to 0.63 seconds, including a zero-delay first frame. The installed ffprobe/ffmpeg decoder substitutes 100 ms for that frame and reports 0.73 seconds. Neither the source-page approximation nor the encoded sum is a universal playback duration. Manifest schema version 2 therefore records the source approximation, encoded delays/sum and observed ffprobe duration separately rather than asserting a single `duration_seconds` for this GIF. Before implementing deterministic frame stepping, choose and document a zero-delay normalization policy and derive a frame timestamp index from that policy. Do not infer a calibrated heart rate from the loop duration. The original media bytes are preserved.
 
 ## Educational limits
 

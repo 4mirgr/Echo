@@ -36,6 +36,7 @@
 - [معماری پیشنهادی و حدود شبیه‌سازی](docs/research/simulation-architecture.md)
 - [فهرست قابلیت‌ها و معیارهای پذیرش](docs/research/scope-and-acceptance.md)
 - [منبع و مجوز کلیپ‌ها](docs/research/media-provenance.md)
+- [گزارش عیب‌یابی و پیشنهادهای ارتقا — ۲۰۲۶/۱۱/۲۸](docs/reviews/2026-11-28-project-review.md)
 
 ## قاعدهٔ نمایش علمی
 
