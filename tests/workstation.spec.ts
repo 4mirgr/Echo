@@ -1,0 +1,135 @@
+import { test, expect } from "@playwright/test";
+
+test("workstation modes, probe, freeze, and reference remain distinct", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "کارگاه اکوکاردیوگرافی" }),
+  ).toBeVisible();
+  await expect(page.getByTestId("ultrasound-canvas")).toBeVisible();
+  await page.getByRole("button", { name: "PW", exact: true }).click();
+  await expect(page.getByTestId("spectral-canvas")).toBeVisible();
+  await expect(page.getByLabel("Gate depth", { exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "CW", exact: true }).click();
+  await expect(page.getByLabel("Gate depth", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByLabel("Velocity scale", { exact: true }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "Freeze", exact: true }).click();
+  const before = await page.getByTestId("phase-value").textContent();
+  await page.waitForTimeout(400);
+  expect(await page.getByTestId("phase-value").textContent()).toBe(before);
+  await page.getByRole("button", { name: "Next frame", exact: true }).click();
+  expect(await page.getByTestId("phase-value").textContent()).not.toBe(before);
+  await page.getByRole("button", { name: "کلیپ واقعی", exact: true }).click();
+  await expect(page.getByTestId("reference-player")).toBeVisible();
+  await expect(page.getByLabel("Gain", { exact: true })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test("probe changes the rendered scan and resets reproducibly", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Freeze", exact: true }).click();
+  const canvas = page.getByTestId("ultrasound-canvas");
+  await expect(canvas).toBeVisible();
+  const before = await canvas.screenshot();
+  await page.getByLabel("Tilt", { exact: true }).fill("25");
+  await page.waitForTimeout(150);
+  const after = await canvas.screenshot();
+  expect(before.equals(after)).toBe(false);
+  await page.getByRole("button", { name: "Reset probe", exact: true }).click();
+  await expect(page.getByLabel("Tilt", { exact: true })).toHaveValue("0");
+});
+
+test("guided training, record and replay work without an account", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Start recording", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Color", exact: true }).click();
+  await page.waitForTimeout(400);
+  await page
+    .getByRole("button", { name: "Stop recording", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Replay session", exact: true }),
+  ).toBeEnabled();
+  await page
+    .getByRole("button", { name: "Replay session", exact: true })
+    .click();
+  await expect(page.getByTestId("replay-status")).toBeVisible();
+  await expect(page.getByTestId("replay-status")).not.toBeVisible({
+    timeout: 10000,
+  });
+});
+
+test("mobile layout keeps all major panels accessible without horizontal overflow", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByTestId("ultrasound-canvas")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+    ),
+  ).toBe(true);
+  await expect(page.getByLabel("Tilt", { exact: true })).toBeVisible();
+});
+
+test("valid UI presets remain recordable after reducing imaging depth", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Depth", { exact: true }).fill("8");
+  await page.getByRole("button", { name: "TDI", exact: true }).click();
+  await page.getByLabel("View", { exact: true }).selectOption("PSAX");
+  await page
+    .getByRole("button", { name: "Start recording", exact: true })
+    .click();
+  await page.waitForTimeout(200);
+  await page
+    .getByRole("button", { name: "Stop recording", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Export session", exact: true }),
+  ).toBeEnabled();
+});
+
+test("a frozen ten-minute recording auto-stops and stays replayable", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Start recording", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Freeze", exact: true }).click();
+  await page.clock.fastForward(601_000);
+  await expect(
+    page.getByRole("button", { name: "Stop recording", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Replay session", exact: true }),
+  ).toBeEnabled();
+});
+
+test("keyboard users can exit the guide and return to the opening control", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const help = page.getByRole("button", { name: "Help", exact: true });
+  await help.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(help).toBeFocused();
+});

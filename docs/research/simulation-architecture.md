@@ -1,6 +1,6 @@
 # Echo simulator: technical research and proposed architecture
 
-Status: research proposal, awaiting design approval. This document does not authorize implementation. The repository was empty when inspected on 2026-11-25.
+Original research proposal dated 2026-11-25. The user authorized implementation of the hybrid approach and proposed upgrades on 2026-11-28. The runnable teaching implementation now exists; see README.md for actual capabilities and limits. Volumetric clinical reslicing remains a future stage.
 
 ## What the first release can represent honestly
 
