@@ -1,0 +1,312 @@
+.site-account {
+  position: relative;
+  flex-shrink: 0;
+  direction: rtl;
+  font: inherit;
+  z-index: 70;
+}
+.site-account-trigger,
+.site-account-standalone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 35px;
+  max-width: 205px;
+  padding: 7px 10px;
+  border: 1px solid #354350;
+  border-radius: 8px;
+  background: #17232d;
+  color: #c0d2dd;
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.site-account-trigger bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 145px;
+  font-weight: 500;
+}
+.site-account-trigger svg,
+.site-account-standalone svg {
+  flex-shrink: 0;
+  color: #89b9b0;
+}
+.site-account-trigger .is-open {
+  transform: rotate(180deg);
+}
+.site-account-trigger.is-authenticated {
+  background: #1a332e;
+  border-color: #355f51;
+  color: #c6e9da;
+}
+.site-account-trigger:hover,
+.site-account-standalone:hover {
+  border-color: #70a796;
+  color: #e5f8ef;
+}
+.site-account-trigger:focus-visible,
+.site-account-standalone:focus-visible,
+.site-account-menu a:focus-visible,
+.site-account-menu button:focus-visible {
+  outline: 2px solid #86cfb7;
+  outline-offset: 3px;
+}
+.site-account-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 10px);
+  width: 294px;
+  max-width: calc(100vw - 24px);
+  background: #17212b;
+  border: 1px solid #3a4c59;
+  border-radius: 12px;
+  color: #d4e2e9;
+  box-shadow: 0 18px 52px #0009;
+  padding: 7px;
+  text-align: right;
+  isolation: isolate;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.site-account-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 7px 12px;
+  border-bottom: 1px solid #30414e;
+  margin-bottom: 5px;
+}
+.site-account-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: #263b42;
+  color: #a2d4c8;
+}
+.site-account-heading > div {
+  min-width: 0;
+  flex: 1;
+}
+.site-account-heading strong {
+  font-size: 11px;
+  font-weight: 600;
+  color: #e2eee9;
+  display: block;
+  overflow-wrap: anywhere;
+  max-height: 56px;
+  overflow: hidden;
+}
+.site-account-heading small {
+  display: block;
+  color: #8298a7;
+  font-size: 9px;
+  margin-top: 3px;
+}
+.site-account-role {
+  font-size: 8px;
+  padding: 2px 6px;
+  background: #2b3b44;
+  color: #b9d0d8;
+  border: 1px solid #455661;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.site-account-role.role-admin {
+  color: #d8d5ac;
+  background: #3b3b29;
+  border-color: #5f5d40;
+}
+.site-account-role.role-secretary {
+  color: #c9d5ec;
+  background: #2d3449;
+  border-color: #485671;
+}
+.site-account-links {
+  display: flex;
+  flex-direction: column;
+}
+.site-account-links a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  color: #b9cdd8;
+  border-radius: 6px;
+  padding: 9px 9px;
+  font-size: 10px;
+  line-height: 1.7;
+  min-height: 35px;
+}
+.site-account-links svg {
+  color: #88a5b1;
+  flex-shrink: 0;
+}
+.site-account-links a span {
+  flex: 1;
+}
+.site-account-links a small {
+  font:
+    8px ui-monospace,
+    monospace;
+  color: #718d9e;
+}
+.site-account-links a:hover {
+  background: #23353f;
+  color: #e4f2f5;
+}
+.site-account-links a[aria-current="page"] {
+  background: #203b36;
+  color: #c1e9da;
+}
+.site-account-links a[aria-current="page"] svg {
+  color: #8ccbb7;
+}
+.site-account-links a[aria-current="page"] small {
+  color: #89bda9;
+}
+.site-account-auth-links {
+  display: flex;
+  gap: 7px;
+  border-top: 1px solid #30414e;
+  margin-top: 6px;
+  padding: 10px 3px 3px;
+}
+.site-account-auth-links a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  font-size: 10px;
+  text-decoration: none;
+  min-height: 33px;
+  border-radius: 6px;
+  border: 1px solid #3f6c5f;
+  color: #bde6d6;
+  background: #25483e;
+}
+.site-account-auth-links a:last-child {
+  border-color: #3b505f;
+  background: #20303b;
+  color: #b2c9d4;
+}
+.site-account-status {
+  font-size: 10px;
+  color: #a0b4c0;
+  margin: 9px 7px 12px;
+}
+.site-account-notice {
+  background: #3a3222;
+  border: 1px solid #65563a;
+  border-radius: 7px;
+  padding: 7px 9px;
+  margin: 8px 3px 10px;
+  color: #e0cda4;
+  font-size: 10px;
+}
+.site-account-notice p {
+  margin: 0 0 5px;
+}
+.site-account-notice button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: 0;
+  color: #e7d6b2;
+  padding: 3px 0;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.site-account-signout {
+  border-top: 1px solid #30414e;
+  margin-top: 6px;
+  padding-top: 5px;
+}
+.site-account-signout > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #dbadad;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.site-account-signout > button:hover {
+  background: #3a2a30;
+}
+.site-account-signout > button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.site-account-logout-error {
+  margin: 6px 4px;
+  padding: 7px 8px;
+  border-radius: 5px;
+  background: #3a2c2d;
+  color: #e1b8b2;
+  font-size: 10px;
+  line-height: 1.8;
+}
+.site-account-spinner {
+  animation: site-account-spin 1s linear infinite;
+}
+@keyframes site-account-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 640px) {
+  .site-account-trigger {
+    max-width: 130px;
+    min-height: 36px;
+    padding: 7px 8px;
+  }
+  .site-account-trigger bdi {
+    max-width: 75px;
+  }
+  .site-account-menu {
+    width: 284px;
+  }
+  .site-account-links a {
+    padding-block: 11px;
+  }
+  .site-account-menu a,
+  .site-account-menu button {
+    touch-action: manipulation;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-account-spinner {
+    animation: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .site-account-trigger bdi,
+  .site-account-trigger .lucide-chevron-down {
+    display: none;
+  }
+  .site-account-trigger {
+    width: 40px;
+    padding: 7px;
+  }
+}

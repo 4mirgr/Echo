@@ -41,6 +41,7 @@ import { ProbePanel } from "./components/ProbePanel";
 import { ControlsPanel } from "./components/ControlsPanel";
 import { ReferencePlayer } from "./components/ReferencePlayer";
 import { EcgStrip, PhysiologyPanel } from "./components/PhysiologyPanel";
+import { SiteAccountMenu } from "./components/SiteAccountMenu";
 
 const modes: Mode[] = ["B", "M", "Color", "PW", "CW", "TDI"];
 const modeTitles: Record<Mode, string> = {
@@ -405,6 +406,7 @@ export default function App() {
           <button onClick={() => setHelp("sources")}>منابع و مجوزها</button>
         </nav>
         <div className="header-right">
+          <SiteAccountMenu />
           <span className="educational-tag">
             <span />
             محیط آموزشی

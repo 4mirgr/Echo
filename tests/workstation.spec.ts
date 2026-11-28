@@ -133,3 +133,90 @@ test("keyboard users can exit the guide and return to the opening control", asyn
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await expect(help).toBeFocused();
 });
+
+test("hosted Echo uses the shared account menu and preserves failed logout", async ({
+  page,
+}) => {
+  let logoutFailed = true;
+  const identity = {
+    id: "shared-learner",
+    name: "کارآموز اکو",
+    username: "learner",
+    role: "user",
+  };
+  await page.route("**/api/account/**", async (route) => {
+    if (route.request().url().endsWith("/logout"))
+      return route.fulfill({
+        status: logoutFailed ? 503 : 200,
+        json: logoutFailed
+          ? { error: "account_unavailable" }
+          : { authenticated: false, account: null },
+      });
+    return route.fulfill({ json: { authenticated: true, account: identity } });
+  });
+  await page.route("**/pages/account.html?*", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<h1>Shared account</h1>",
+    }),
+  );
+  await page.goto("/echo/");
+  const menu = page.getByRole("button", { name: "حساب کاربری", exact: true });
+  await expect(menu).toContainText(identity.name);
+  await menu.click();
+  await expect(
+    page.locator('nav[aria-label="حساب مشترک سایت"] a[href="/intmed/"]'),
+  ).toBeVisible();
+  await expect(
+    page.locator(
+      'nav[aria-label="حساب مشترک سایت"] a[href="/respiratory/ventilator/"]',
+    ),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "خروج از حساب", exact: true }).click();
+  await expect(menu).toContainText(identity.name);
+  await expect(page.locator(".site-account-logout-error")).toBeVisible();
+  logoutFailed = false;
+  await page
+    .getByRole("button", { name: "تلاش دوباره برای خروج", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/pages\/account\.html\?next=%2Fecho%2F/);
+});
+
+test("hosted account refresh keeps a long username usable on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/api/account/session", (route) =>
+    route.fulfill({ status: 401, json: { error: "sign_in_required" } }),
+  );
+  await page.route("**/api/account/refresh", (route) =>
+    route.fulfill({
+      json: {
+        authenticated: true,
+        account: {
+          id: "shared-learner",
+          name: "کارآموز آموزش قلب و اکوکاردیوگرافی",
+          username: "learner",
+          role: "user",
+        },
+      },
+    }),
+  );
+  await page.goto("/echo/");
+  const menu = page.getByRole("button", { name: "حساب کاربری", exact: true });
+  await expect(menu).toContainText("کارآموز");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  ).toBe(true);
+  await menu.click();
+  const box = await page
+    .locator('nav[aria-label="حساب مشترک سایت"]')
+    .boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(391);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+});
