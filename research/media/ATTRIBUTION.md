@@ -1,6 +1,6 @@
 # Attribution for the research cine clips
 
-All files in this directory are original-byte downloads under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Original filenames were replaced with descriptive local filenames; image/video content is unmodified. Copyright remains with the listed authors. No author or institution endorses this project.
+The five source cine files are original-byte downloads under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), with local filenames changed and image/video content unmodified. The sixth media file, `plax-color-mr.gif`, is a resized, palette-quantized adaptation of the original Color WebM; its changes and inherited license are listed below. Copyright remains with the listed authors. No author or institution endorses this project.
 
 - **plax-normal.webm** — PLAXnormal (CardioNetworks ECHOpedia).webm. Author: CardioNetworks / Vdbilt. [Source and license record](https://commons.wikimedia.org/wiki/File:PLAXnormal_(CardioNetworks_ECHOpedia).webm). [License](https://creativecommons.org/licenses/by-sa/3.0/). Changes: local filename only.
 - **psax-papillary-normal.webm** — SAXPAP normal (CardioNetworks ECHOpedia).webm. Author: CardioNetworks / Vdbilt. [Source and license record](https://commons.wikimedia.org/wiki/File:SAXPAP_normal_(CardioNetworks_ECHOpedia).webm). [License](https://creativecommons.org/licenses/by-sa/3.0/). Changes: local filename only.

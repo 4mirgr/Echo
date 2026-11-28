@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "purpose": "Research/reference cine assets, not pose-calibrated simulator data",
   "assets": [
     {
@@ -91,9 +91,12 @@
       "sha256": "97eb9135793166b9f49db485e53061188f4a5a18784ea0b5992227f0d33d1c0e",
       "width": 320,
       "height": 240,
-      "duration_seconds": 0.6,
+      "source_page_approx_duration_seconds": 0.6,
+      "encoded_duration_seconds": 0.63,
+      "encoded_frame_delays_ms": [0, 30, 40, 30, 30, 40, 30, 30, 40, 30, 30, 40, 30, 30, 40, 30, 30, 40, 30, 30],
+      "observed_ffprobe_duration_seconds": 0.73,
       "frames": 20,
-      "timing_note": "Source page timing: 20 frames, 0.6 s; no assumption that this is a clinically calibrated heart rate."
+      "timing_note": "20 frames with a zero-delay first frame. Encoded delays sum to 0.63 s; the installed ffprobe decoder substitutes 100 ms for the zero delay and reports 0.73 s. Playback is decoder-policy dependent: choose an explicit zero-delay normalization policy before frame seeking or synchronization. Source-page 0.6 s is approximate; no clinically calibrated heart rate is implied."
     },
     {
       "path": "research/media/plax-color-mr.webm",
