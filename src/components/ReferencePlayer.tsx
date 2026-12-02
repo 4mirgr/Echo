@@ -2,13 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { Scenario, View } from "../sim/types";
 import manifest from "../../research/media/manifest.json";
+import "./reference-player.css";
 
 export interface ReferencePlayerProps {
   view: View;
   scenario: Scenario;
-  frozen: boolean;
-  /** Cumulative signed frame-step count; changes seek the selected recording. */
-  frameStep: number;
 }
 
 const normalFiles: Record<View, string> = {
@@ -17,7 +15,7 @@ const normalFiles: Record<View, string> = {
   A4C: "a4c-normal.webm",
 };
 
-/** Keep case identity explicit: no normal clip masquerades as MR or AS. */
+/** A recorded case is never replaced with an unrelated normal recording. */
 export function getReferenceAsset(view: View, scenario: Scenario) {
   const filename =
     scenario === "normal"
@@ -33,26 +31,35 @@ export function getReferenceAsset(view: View, scenario: Scenario) {
 }
 
 type ReferenceAsset = NonNullable<ReturnType<typeof getReferenceAsset>>;
+const mediaUrl = (path: string) =>
+  `${import.meta.env.BASE_URL}media/${path.split("/").pop()}`;
 
-function CinePlayer({
-  asset,
-  frozen,
-  frameStep,
-}: Omit<ReferencePlayerProps, "view" | "scenario"> & {
-  asset: ReferenceAsset;
-}) {
+function CinePlayer({ asset }: { asset: ReferenceAsset }) {
+  const wrapper = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const previousStep = useRef(frameStep);
+  const pendingSeek = useRef(0);
+  const presentedTime = useRef(0);
+  const [activated, setActivated] = useState(
+    () => !("IntersectionObserver" in window),
+  );
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(asset.duration_seconds ?? 0);
   const [rate, setRate] = useState(1);
   const [playing, setPlaying] = useState(false);
+  const [buffering, setBuffering] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const [wantPlay, setWantPlay] = useState(
-    () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  const [paused, setPaused] = useState(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
+  const [format, setFormat] = useState<"webm" | "mp4">(() =>
+    document.createElement("video").canPlayType('video/webm; codecs="vp8"')
+      ? "webm"
+      : "mp4",
+  );
+  const [retry, setRetry] = useState(0);
   const fpsParts = (asset.frame_rate ?? "1/1").split("/").map(Number);
   const fps = fpsParts[0] / (fpsParts[1] || 1);
   const frameCount = Math.max(
@@ -60,12 +67,32 @@ function CinePlayer({
     Math.round((asset.duration_seconds ?? duration) * fps),
   );
   const lastFrameTime = (frameCount - 1) / fps;
-  const url = `${import.meta.env.BASE_URL}media/${asset.path.split("/").pop()}`;
+  const fallbackPath = asset.fallback_path;
+  const posterPath = asset.poster_path;
+  const sourcePath =
+    format === "mp4" && fallbackPath ? fallbackPath : asset.path;
+  const url = mediaUrl(sourcePath);
+  const poster = posterPath ? mediaUrl(posterPath) : undefined;
+
+  useEffect(() => {
+    if (activated || !wrapper.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setActivated(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "120px" },
+    );
+    observer.observe(wrapper.current);
+    return () => observer.disconnect();
+  }, [activated]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
-    if (frozen || !wantPlay || !loaded) {
+    if (!video || !activated || failed) return;
+    if (paused) {
       video.pause();
       return;
     }
@@ -75,41 +102,32 @@ function CinePlayer({
       .then(() => {
         if (active) setBlocked(false);
       })
-      .catch(() => {
-        if (active) setBlocked(true);
+      .catch((error) => {
+        if (
+          active &&
+          error?.name !== "AbortError" &&
+          error?.name !== "NotSupportedError"
+        )
+          setBlocked(true);
       });
     return () => {
       active = false;
     };
-  }, [frozen, wantPlay, loaded]);
+  }, [activated, paused, format, retry, failed]);
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.playbackRate = rate;
-  }, [rate, loaded]);
-
-  useEffect(() => {
-    const delta = frameStep - previousStep.current;
-    previousStep.current = frameStep;
-    const video = videoRef.current;
-    if (!video || !loaded || !delta) return;
-    video.pause();
-    // Use a point inside the frame to avoid millisecond timestamp boundaries.
-    const index = Math.max(
-      0,
-      Math.min(frameCount - 1, Math.round(video.currentTime * fps) + delta),
-    );
-    video.currentTime = Math.min((index + 0.1) / fps, duration - 0.001);
-    setTime(video.currentTime);
-  }, [frameStep, loaded, fps, frameCount, duration]);
+  }, [rate, format, retry, activated]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !("requestVideoFrameCallback" in video)) return;
+    if (!video || !activated || !("requestVideoFrameCallback" in video)) return;
     let callback = 0;
     let lastUpdate = -1;
     let active = true;
     const update: VideoFrameRequestCallback = (_now, metadata) => {
       if (!active) return;
+      presentedTime.current = metadata.mediaTime;
       if (Math.abs(metadata.mediaTime - lastUpdate) > 0.08) {
         lastUpdate = metadata.mediaTime;
         setTime(metadata.mediaTime);
@@ -121,89 +139,195 @@ function CinePlayer({
       active = false;
       video.cancelVideoFrameCallback(callback);
     };
-  }, []);
+  }, [activated, format, retry]);
 
-  function seek(value: number) {
+  function seekFrame(index: number) {
     const video = videoRef.current;
-    if (!video || !loaded || !Number.isFinite(value)) return;
-    video.currentTime = Math.max(0, Math.min(value, lastFrameTime));
+    if (!video || !loaded || !Number.isFinite(index)) return;
+    setPaused(true);
+    video.pause();
+    const frame = Math.max(0, Math.min(frameCount - 1, Math.round(index)));
+    // Seek inside the frame instead of onto a rounded container timestamp.
+    video.currentTime = Math.min((frame + 0.1) / fps, duration - 0.001);
+    presentedTime.current = frame / fps;
     setTime(video.currentTime);
   }
 
+  function stepFrame(delta: number) {
+    const video = videoRef.current;
+    const index =
+      typeof video?.requestVideoFrameCallback === "function"
+        ? Math.round(presentedTime.current * fps)
+        : Math.floor((video?.currentTime ?? time) * fps + 0.06);
+    seekFrame(index + delta);
+  }
+
+  function playOrPause() {
+    setBlocked(false);
+    setActivated(true);
+    const video = videoRef.current;
+    if (playing) {
+      setPaused(true);
+      video?.pause();
+    } else {
+      setPaused(false);
+      // Retain a direct user-gesture play path when autoplay was denied.
+      if (activated) void video?.play().catch(() => setBlocked(true));
+    }
+  }
+
+  function handleFailure(video: HTMLVideoElement) {
+    if (video !== videoRef.current) return;
+    pendingSeek.current = Number.isFinite(video.currentTime)
+      ? video.currentTime
+      : 0;
+    setLoaded(false);
+    setPlaying(false);
+    setBuffering(false);
+    if (format === "webm" && fallbackPath) setFormat("mp4");
+    else setFailed(true);
+  }
+
+  const title = `${asset.view} · ${asset.mode}`;
+  const caseLabel =
+    asset.clinical_context === "normal"
+      ? "مرجع طبیعی"
+      : "شکاف دریچه و نارسایی میترال";
   return (
     <section
+      ref={wrapper}
       className="reference-player"
       data-testid="reference-player"
       aria-label="فیلم مرجع واقعی"
     >
-      <div className="reference-video-shell">
+      <div className="reference-cine-heading">
+        <strong dir="ltr">{title}</strong>
+        <span>{caseLabel}</span>
+      </div>
+      <div
+        className="reference-video-shell"
+        aria-busy={activated && !loaded && !failed}
+      >
         <video
+          key={`${format}-${retry}`}
           ref={videoRef}
-          src={url}
+          src={activated ? url : undefined}
+          poster={activated && !posterFailed ? poster : undefined}
           muted
           loop
           playsInline
-          preload="auto"
+          preload="metadata"
+          width={asset.width}
+          height={asset.height}
+          hidden={failed}
           aria-label={`فیلم واقعی ${asset.view}، ${asset.mode}`}
           data-testid="reference-video"
           onLoadedMetadata={(event) => {
             const actual = event.currentTarget.duration;
-            if (Number.isFinite(actual)) setDuration(actual);
+            if (Number.isFinite(actual)) {
+              setDuration(actual);
+              if (pendingSeek.current > 0) {
+                event.currentTarget.currentTime = Math.min(
+                  pendingSeek.current,
+                  Math.max(0, actual - 0.001),
+                );
+                pendingSeek.current = 0;
+              }
+            }
           }}
           onLoadedData={() => {
             setLoaded(true);
             setFailed(false);
+            setBuffering(false);
           }}
-          onError={() => {
-            setFailed(true);
-            setLoaded(false);
-          }}
+          onError={(event) => handleFailure(event.currentTarget)}
           onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
-          onSeeked={(event) => setTime(event.currentTarget.currentTime)}
+          onSeeked={(event) => {
+            presentedTime.current = event.currentTarget.currentTime;
+            setTime(event.currentTarget.currentTime);
+          }}
+          onWaiting={() => setBuffering(true)}
+          onPlaying={() => {
+            setBuffering(false);
+            setPlaying(true);
+            setBlocked(false);
+          }}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
         />
-        {!loaded && !failed && (
+        {failed && poster && !posterFailed && (
+          <img
+            className="reference-failed-poster"
+            src={poster}
+            width={asset.width}
+            height={asset.height}
+            loading="lazy"
+            decoding="async"
+            alt={`فریم صفر از فیلم واقعی ${asset.view}؛ تصویر ثابت است`}
+            onError={() => setPosterFailed(true)}
+          />
+        )}
+        {activated && !loaded && !failed && (
           <p className="reference-loading" role="status">
-            در حال بارگذاری فیلم محلی…
+            {format === "mp4"
+              ? "در حال بارگذاری فیلم سازگار…"
+              : "در حال بارگذاری فیلم واقعی…"}
           </p>
         )}
         {failed && (
           <div className="reference-error" role="alert">
             <p>
-              فیلم مرجع بارگذاری نشد. اتصال یا پشتیبانی مرورگر از WebM را بررسی
-              کنید.
+              پخش فیلم برقرار نشد.
+              {poster && !posterFailed
+                ? " تصویر ثابت همان فیلم نمایش داده شده است."
+                : " دوباره تلاش کنید."}
             </p>
             <button
               type="button"
               onClick={() => {
                 setFailed(false);
-                videoRef.current?.load();
+                setBlocked(false);
+                setRetry((value) => value + 1);
               }}
             >
               تلاش دوباره
             </button>
+            {fallbackPath && (
+              <a href={mediaUrl(fallbackPath)} target="_blank" rel="noreferrer">
+                باز کردن فیلم در مرورگر
+              </a>
+            )}
           </div>
         )}
       </div>
-      <div className="reference-controls">
+      <div className="reference-controls" aria-label="کنترل مستقل فیلم واقعی">
+        <button
+          className="reference-play"
+          type="button"
+          disabled={failed}
+          aria-label={playing ? "توقف فیلم واقعی" : "پخش فیلم واقعی"}
+          onClick={playOrPause}
+        >
+          {playing ? "توقف فیلم" : "پخش فیلم"}
+        </button>
         <button
           type="button"
-          disabled={frozen || !loaded}
-          onClick={() => {
-            setBlocked(false);
-            if (playing) setWantPlay(false);
-            else {
-              setWantPlay(true);
-              // A direct gesture also resumes browsers that rejected autoplay.
-              void videoRef.current?.play().catch(() => setBlocked(true));
-            }
-          }}
+          disabled={!loaded || failed}
+          aria-label="فریم قبلی فیلم واقعی"
+          onClick={() => stepFrame(-1)}
         >
-          {playing && !frozen ? "توقف فیلم" : "پخش فیلم"}
+          فریم قبلی
+        </button>
+        <button
+          type="button"
+          disabled={!loaded || failed}
+          aria-label="فریم بعدی فیلم واقعی"
+          onClick={() => stepFrame(1)}
+        >
+          فریم بعدی
         </button>
         <label>
-          سرعت پخش مستقل
+          سرعت پخش
           <select
             aria-label="سرعت پخش فیلم واقعی"
             value={rate}
@@ -228,55 +352,49 @@ function CinePlayer({
             max={lastFrameTime}
             step={1 / fps}
             value={Math.min(time, lastFrameTime)}
-            disabled={!loaded}
-            onChange={(event) => seek(Number(event.target.value))}
+            disabled={!loaded || failed}
+            onChange={(event) => seekFrame(Number(event.target.value) * fps)}
           />
         </label>
-        {frozen && (
-          <span role="status">
-            فیلم متوقف است؛ می‌توانید فریم‌ها را مرور کنید.
+        {blocked && (
+          <span className="reference-playback-message" role="status">
+            برای شروع فیلم، دکمهٔ پخش را بزنید.
           </span>
         )}
-        {blocked && !frozen && (
-          <span role="status">برای شروع فیلم، دکمهٔ پخش را بزنید.</span>
+        {buffering && loaded && (
+          <span className="reference-playback-message" role="status">
+            در انتظار ادامهٔ فیلم…
+          </span>
         )}
       </div>
       <div className="reference-meta">
-        <strong>
-          {asset.view} · {asset.mode} ·{" "}
-          {asset.clinical_context === "normal"
-            ? "مرجع طبیعی"
-            : "نمونهٔ پاتولوژیک: شکاف دریچه و نارسایی میترال"}
-        </strong>
         <p>
-          این فیلم ضبط‌شده زمان و تنظیمات خودش را دارد. حرکت پروب، ضربان مدل و
-          تنظیمات شبیه‌ساز، داده‌های بیمار را تغییر نمی‌دهند.
+          فیلم ضبط‌شدهٔ واقعی؛ تصویر و زمان مستقل از مدل آموزشی است. حرکت پروب و
+          تنظیمات دستگاه، داده‌های این بیمار را تغییر نمی‌دهند.
         </p>
-        <p dir="auto">
-          {asset.author} ·{" "}
-          <a href={asset.file_page} target="_blank" rel="noreferrer">
-            منبع اصلی
-          </a>{" "}
-          ·{" "}
-          <a href={asset.license_url} target="_blank" rel="noreferrer">
-            CC BY-SA 3.0
-          </a>
-        </p>
-        <small>
-          بایت‌های فیلم اصلی حفظ شده‌اند. رنگ داپلر، جریان ثبت‌شده را نشان
-          می‌دهد؛ فشار نیست. سایر کلیپ‌ها به همین بیمار تعلق ندارند.
-        </small>
+        <details>
+          <summary>منبع و مجوز فیلم</summary>
+          <p dir="auto">
+            {asset.author} ·{" "}
+            <a href={asset.file_page} target="_blank" rel="noreferrer">
+              منبع اصلی
+            </a>{" "}
+            ·{" "}
+            <a href={asset.license_url} target="_blank" rel="noreferrer">
+              CC BY-SA 3.0
+            </a>
+          </p>
+          <p>
+            اصل WebM حفظ شده است. نسخهٔ MP4 فقط تبدیل قالب و تصویر ثابت، فریم صفر
+            همان ضبط است. رنگ داپلر نشان‌دهندهٔ جریان ثبت‌شده است؛ فشار نیست.
+          </p>
+        </details>
       </div>
     </section>
   );
 }
 
-export function ReferencePlayer({
-  view,
-  scenario,
-  frozen,
-  frameStep,
-}: ReferencePlayerProps) {
+export function ReferencePlayer({ view, scenario }: ReferencePlayerProps) {
   const asset = getReferenceAsset(view, scenario);
   if (!asset)
     return (
@@ -292,19 +410,12 @@ export function ReferencePlayer({
           و منطبق در این مجموعه نداریم.
         </p>
         <p>
-          برای این سناریو از مدل آموزشی استفاده کنید یا نمای دیگری را انتخاب
-          کنید. فیلم طبیعی جایگزین این بیمار نمی‌شود.
+          نمای دیگری انتخاب کنید یا مدل آموزشی را باز کنید. فیلم طبیعی جایگزین
+          این بیمار نمی‌شود.
         </p>
       </section>
     );
-  return (
-    <CinePlayer
-      key={asset.path}
-      asset={asset}
-      frozen={frozen}
-      frameStep={frameStep}
-    />
-  );
+  return <CinePlayer key={asset.path} asset={asset} />;
 }
 
 export default ReferencePlayer;

@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { initialState } from "./sim/types";
 import type { Mode, SimState, View, Settings, Scenario } from "./sim/types";
-import { viewQuality, getAcquisition } from "./sim/anatomy";
+import { viewQuality } from "./sim/anatomy";
 import {
   effectivePrf,
   estimateGradient,
@@ -39,7 +39,10 @@ import { EchoDisplay } from "./components/EchoDisplay";
 import { SpectralDisplay } from "./components/SpectralDisplay";
 import { ProbePanel } from "./components/ProbePanel";
 import { ControlsPanel } from "./components/ControlsPanel";
-import { ReferencePlayer } from "./components/ReferencePlayer";
+import {
+  ReferencePlayer,
+  getReferenceAsset,
+} from "./components/ReferencePlayer";
 import { EcgStrip, PhysiologyPanel } from "./components/PhysiologyPanel";
 import { SiteAccountMenu } from "./components/SiteAccountMenu";
 
@@ -83,13 +86,27 @@ const lessons = [
     icon: Activity,
   },
 ];
+const clinicalStudies: { view: View; scenario: Scenario; title: string }[] = [
+  { view: "A4C", scenario: "normal", title: "چهارحفره‌ای اپیکال · طبیعی" },
+  { view: "PLAX", scenario: "normal", title: "محور بلند پاراسترنال · طبیعی" },
+  { view: "PSAX", scenario: "normal", title: "محور کوتاه · سطح عضلات پاپیلری" },
+  {
+    view: "PLAX",
+    scenario: "mr",
+    title: "محور بلند · نارسایی میترال با داپلر رنگی",
+  },
+];
+function openingStudy(): SimState {
+  return { ...initialState(), source: "reference" };
+}
 export default function App() {
-  const [state, setState] = useState<SimState>(initialState);
+  const [state, setState] = useState<SimState>(openingStudy);
   const [phase, setPhase] = useState(0.12);
   const [frozen, setFrozen] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
-  const [frameStep, setFrameStep] = useState(0);
+
+  const [compareStill, setCompareStill] = useState(false);
   const [activeLesson, setActiveLesson] = useState(0);
   const [recording, setRecording] = useState(false);
   const [session, setSession] = useState<TrainingSession | null>(null);
@@ -110,16 +127,33 @@ export default function App() {
   const dialogRef = useRef<HTMLElement>(null);
   const quality = viewQuality(state);
   const isModel = state.source === "model";
+  const matchingReference =
+    isModel &&
+    ((state.mode === "B" && state.scenario === "normal") ||
+      (state.mode === "Color" && state.scenario === "mr"))
+      ? getReferenceAsset(state.view, state.scenario)
+      : undefined;
+  const isSpectral = isModel && ["PW", "CW", "TDI"].includes(state.mode);
   const currentSignal = useMemo(
-    () => spectralSample(state, phase),
-    [state, phase],
+    () => (isSpectral ? spectralSample(state, phase) : null),
+    [isSpectral, state, phase],
   );
-  const gradient = estimateGradient(currentSignal);
+  const gradient =
+    currentSignal && state.mode === "CW"
+      ? estimateGradient(currentSignal).value
+      : null;
   const signalPossible = useMemo(
     () =>
-      [0.56, 0.62, 0.88, 0.18, 0.28].some(
-        (p) => getAcquisition(state, p).valid,
-      ),
+      state.mode === "PW" &&
+      [0.56, 0.62, 0.88].some((p) => {
+        const sample = spectralSample(state, p);
+        return (
+          sample.target === "mitral-inflow" &&
+          sample.valid &&
+          !sample.aliased &&
+          !sample.clipped
+        );
+      }),
     [state],
   );
   const objectives = [
@@ -169,7 +203,7 @@ export default function App() {
       if (event.key === "Tab") {
         const items = focusable();
         const first = items[0];
-        const last = items.at(-1);
+        const last = items[items.length - 1];
         if (event.shiftKey && document.activeElement === first) {
           event.preventDefault();
           last?.focus();
@@ -186,10 +220,11 @@ export default function App() {
     };
   }, [help]);
   useEffect(() => {
+    if (!replaying && (frozen || !isModel)) return;
     let frame = 0,
       paint = performance.now();
     const tick = (now: number) => {
-      const dt = document.hidden ? 0 : Math.min(0.12, (now - paint) / 1000);
+      const dt = (now - paint) / 1000;
       if (now - paint >= 40) {
         paint = now;
         if (replaying && session) {
@@ -210,9 +245,18 @@ export default function App() {
       }
       frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [frozen, replaying, session]);
+    const onVisibilityChange = () => {
+      cancelAnimationFrame(frame);
+      paint = performance.now();
+      if (!document.hidden) frame = requestAnimationFrame(tick);
+    };
+    onVisibilityChange();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [isModel, frozen, replaying, session]);
   useEffect(() => {
     if (!recording) return;
     const timer = window.setInterval(() => {
@@ -222,7 +266,7 @@ export default function App() {
         samples.current.push({
           at,
           phase: phaseRef.current,
-          state: structuredClone(stateRef.current),
+          state: stateRef.current,
         });
       setElapsedRecord(Math.floor(at / 1000));
       if (elapsed >= 600000 || samples.current.length >= 6000) {
@@ -294,7 +338,7 @@ export default function App() {
           Math.max(0, Math.round(performance.now() - recordStart.current)),
         ),
         phase: phaseRef.current,
-        state: structuredClone(stateRef.current),
+        state: stateRef.current,
       });
     setRecording(false);
     try {
@@ -305,7 +349,7 @@ export default function App() {
     }
   };
   const startRecording = () => {
-    samples.current = [{ at: 0, phase, state: structuredClone(state) }];
+    samples.current = [{ at: 0, phase, state: state }];
     recordStart.current = performance.now();
     setElapsedRecord(0);
     setRecording(true);
@@ -318,15 +362,15 @@ export default function App() {
   };
   const stepFrame = (direction: number) => {
     setFrozen(true);
-    if (isModel) setPhase((p) => (p + direction / 60 + 1) % 1);
-    else setFrameStep((n) => n + direction);
+    setPhase((p) => (p + direction / 60 + 1) % 1);
   };
   const reset = () => {
     if (recording) stopRecording();
     setReplaying(false);
-    setState(initialState());
+    setState(openingStudy());
     setPhase(0.12);
     setFrozen(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    setCompareStill(false);
     setCompleted([]);
     setActiveLesson(0);
   };
@@ -429,7 +473,10 @@ export default function App() {
               قلب
             </div>
             <h1>کارگاه اکوکاردیوگرافی</h1>
-            <p>پروب را حرکت بده. تصویر را بهینه کن. جریان را دنبال کن.</p>
+            <p>
+              فیلم یک معاینه را ببین یا برای تمرین حرکت پروب، مدل تعاملی را
+              انتخاب کن.
+            </p>
           </div>
           <div className="heading-actions">
             <button
@@ -460,39 +507,76 @@ export default function App() {
             </span>
           </div>
           <div className="case-select">
-            <label htmlFor="case-select">سناریو</label>
-            <select
-              id="case-select"
-              aria-label="Scenario"
-              value={state.scenario}
-              disabled={replaying}
-              onChange={(e) =>
-                setState((s) => ({
-                  ...s,
-                  scenario: e.target.value as Scenario,
-                }))
-              }
-            >
-              {Object.entries(cases).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <label className="view-select-label" htmlFor="view-select">
-              نما
-            </label>
-            <select
-              id="view-select"
-              aria-label="View"
-              value={state.view}
-              onChange={(e) => changeView(e.target.value as View)}
-              disabled={replaying}
-            >
-              {["A4C", "PLAX", "PSAX"].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
+            {!isModel ? (
+              <>
+                <label htmlFor="clinical-study">فیلم معاینه</label>
+                <select
+                  id="clinical-study"
+                  value={clinicalStudies.findIndex(
+                    (study) =>
+                      study.view === state.view &&
+                      study.scenario === state.scenario,
+                  )}
+                  onChange={(event) => {
+                    const study = clinicalStudies[Number(event.target.value)];
+                    if (!study) return;
+                    changeView(study.view);
+                    setState((s) => ({
+                      ...s,
+                      scenario: study.scenario,
+                      mode: study.scenario === "mr" ? "Color" : "B",
+                    }));
+                  }}
+                >
+                  {!clinicalStudies.some(
+                    (study) =>
+                      study.view === state.view &&
+                      study.scenario === state.scenario,
+                  ) && <option value="-1">انتخاب فیلم موجود</option>}
+                  {clinicalStudies.map((study, index) => (
+                    <option key={index} value={index}>
+                      {study.title}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : (
+              <>
+                <label htmlFor="case-select">سناریو</label>
+                <select
+                  id="case-select"
+                  aria-label="Scenario"
+                  value={state.scenario}
+                  disabled={replaying}
+                  onChange={(e) =>
+                    setState((s) => ({
+                      ...s,
+                      scenario: e.target.value as Scenario,
+                    }))
+                  }
+                >
+                  {Object.entries(cases).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <label className="view-select-label" htmlFor="view-select">
+                  نما
+                </label>
+                <select
+                  id="view-select"
+                  aria-label="View"
+                  value={state.view}
+                  onChange={(e) => changeView(e.target.value as View)}
+                  disabled={replaying}
+                >
+                  {["A4C", "PLAX", "PSAX"].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </>
+            )}
           </div>
         </div>
         <div className="workstation-grid">
@@ -541,6 +625,7 @@ export default function App() {
                   aria-label="منبع تصویر"
                 >
                   <button
+                    aria-pressed={isModel}
                     className={isModel ? "selected" : ""}
                     onClick={() => changeSource("model")}
                     disabled={replaying}
@@ -549,6 +634,7 @@ export default function App() {
                     مدل تعاملی
                   </button>
                   <button
+                    aria-pressed={!isModel}
                     className={!isModel ? "selected" : ""}
                     onClick={() => changeSource("reference")}
                     disabled={replaying}
@@ -558,8 +644,8 @@ export default function App() {
                   </button>
                 </div>
                 <span className="live-indicator">
-                  <i className={frozen ? "paused" : ""} />
-                  {frozen
+                  <i className={isModel && frozen ? "paused" : ""} />
+                  {isModel && frozen
                     ? "FREEZE"
                     : replaying
                       ? "REPLAY"
@@ -568,30 +654,32 @@ export default function App() {
                         : "REFERENCE"}
                 </span>
               </div>
-              <div className="mode-toolbar">
-                <div
-                  className="mode-buttons"
-                  role="group"
-                  aria-label="Imaging mode"
-                >
-                  {modes.map((mode) => (
-                    <button
-                      key={mode}
-                      onClick={() => changeMode(mode)}
-                      disabled={!isModel || replaying}
-                      aria-label={mode}
-                      aria-pressed={state.mode === mode}
-                      className={state.mode === mode ? "selected" : ""}
-                      title={modeTitles[mode]}
-                    >
-                      {mode === "B" ? "2D" : mode}
-                    </button>
-                  ))}
+              {isModel && (
+                <div className="mode-toolbar">
+                  <div
+                    className="mode-buttons"
+                    role="group"
+                    aria-label="Imaging mode"
+                  >
+                    {modes.map((mode) => (
+                      <button
+                        key={mode}
+                        onClick={() => changeMode(mode)}
+                        disabled={replaying}
+                        aria-label={mode}
+                        aria-pressed={state.mode === mode}
+                        className={state.mode === mode ? "selected" : ""}
+                        title={modeTitles[mode]}
+                      >
+                        {mode === "B" ? "2D" : mode}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="mode-description">
+                    {modeTitles[state.mode]}
+                  </span>
                 </div>
-                <span className="mode-description">
-                  {isModel ? modeTitles[state.mode] : "ثبت‌شده با تنظیمات منبع"}
-                </span>
-              </div>
+              )}
               <div className="screen-topline" dir="ltr">
                 <div>
                   <strong>EchoLab</strong>
@@ -627,8 +715,6 @@ export default function App() {
                   <ReferencePlayer
                     view={state.view}
                     scenario={state.scenario}
-                    frozen={frozen}
-                    frameStep={frameStep}
                   />
                 )}
                 <span className="image-source-watermark">
@@ -647,42 +733,42 @@ export default function App() {
               {isModel && (
                 <EcgStrip phase={phase} heartRate={state.heartRate} />
               )}
-              <div className="playback-toolbar">
-                <div className="transport-buttons" dir="ltr">
-                  <button
-                    onClick={() => stepFrame(-1)}
-                    aria-label="Previous frame"
-                    title="فریم قبلی"
-                    disabled={replaying}
-                  >
-                    <SkipBack size={16} />
-                  </button>
-                  <button
-                    className={frozen ? "play-button frozen" : "play-button"}
-                    onClick={() => setFrozen((f) => !f)}
-                    aria-label={frozen ? "Resume" : "Freeze"}
-                    title={frozen ? "ادامهٔ پخش" : "Freeze / توقف"}
-                    disabled={replaying}
-                  >
-                    {frozen ? (
-                      <Play size={17} fill="currentColor" />
-                    ) : (
-                      <Pause size={17} fill="currentColor" />
-                    )}
-                  </button>
-                  <button
-                    onClick={() => stepFrame(1)}
-                    aria-label="Next frame"
-                    title="فریم بعدی"
-                    disabled={replaying}
-                  >
-                    <SkipForward size={16} />
-                  </button>
-                  <span className="transport-label">
-                    {frozen ? "FROZEN" : "RUNNING"}
-                  </span>
-                </div>
-                {isModel ? (
+              {isModel && (
+                <div className="playback-toolbar">
+                  <div className="transport-buttons" dir="ltr">
+                    <button
+                      onClick={() => stepFrame(-1)}
+                      aria-label="Previous frame"
+                      title="فریم قبلی"
+                      disabled={replaying}
+                    >
+                      <SkipBack size={16} />
+                    </button>
+                    <button
+                      className={frozen ? "play-button frozen" : "play-button"}
+                      onClick={() => setFrozen((f) => !f)}
+                      aria-label={frozen ? "Resume" : "Freeze"}
+                      title={frozen ? "ادامهٔ پخش" : "Freeze / توقف"}
+                      disabled={replaying}
+                    >
+                      {frozen ? (
+                        <Play size={17} fill="currentColor" />
+                      ) : (
+                        <Pause size={17} fill="currentColor" />
+                      )}
+                    </button>
+                    <button
+                      onClick={() => stepFrame(1)}
+                      aria-label="Next frame"
+                      title="فریم بعدی"
+                      disabled={replaying}
+                    >
+                      <SkipForward size={16} />
+                    </button>
+                    <span className="transport-label">
+                      {frozen ? "FROZEN" : "RUNNING"}
+                    </span>
+                  </div>
                   <div className="cycle-scrub">
                     <input
                       type="range"
@@ -701,64 +787,102 @@ export default function App() {
                       {Math.round(phase * 100)}%
                     </span>
                   </div>
-                ) : (
-                  <span className="quiet-note">زمان‌بندی مستقل فیلم مرجع</span>
-                )}
+                  <button
+                    className="icon-button"
+                    title="نمایش فشار آموزشی"
+                    aria-label="Toggle pressure"
+                    onClick={() => setShowPressure((v) => !v)}
+                  >
+                    <Expand size={16} />
+                  </button>
+                </div>
+              )}
+            </div>
+            {matchingReference && (
+              <div className="reference-compare panel" dir="rtl">
                 <button
-                  className="icon-button"
-                  title="نمایش فشار آموزشی"
-                  aria-label="Toggle pressure"
-                  onClick={() => setShowPressure((v) => !v)}
+                  className="text-button"
+                  type="button"
+                  aria-expanded={compareStill}
+                  onClick={() => setCompareStill((open) => !open)}
                 >
-                  <Expand size={16} />
+                  <Layers3 size={15} />
+                  {compareStill
+                    ? "بستن تصویر مقایسه"
+                    : "مقایسه با تصویر واقعی همین نما"}
                 </button>
+                {compareStill && (
+                  <figure>
+                    <img
+                      src={
+                        import.meta.env.BASE_URL +
+                        matchingReference.poster_path!.replace("research/", "")
+                      }
+                      alt={`فریم واقعی اکو در نمای ${state.view}`}
+                      width={matchingReference.width}
+                      height={matchingReference.height}
+                    />
+                    <figcaption>
+                      {state.view} · یک فریم مستقل از فیلم مرجع ·{" "}
+                      <a
+                        href={matchingReference.file_page}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        منبع تصویر
+                      </a>{" "}
+                      · {matchingReference.author} ·{" "}
+                      <a
+                        href={matchingReference.license_url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        CC BY-SA 3.0
+                      </a>
+                    </figcaption>
+                  </figure>
+                )}
               </div>
-            </div>
-            <div className="acquisition-metrics">
-              <div>
-                <span>حالت</span>
-                <strong>{isModel ? state.mode : "CINE"}</strong>
+            )}
+            {isModel && (
+              <div className="acquisition-metrics">
+                <div>
+                  <span>حالت</span>
+                  <strong>{state.mode}</strong>
+                </div>
+                <div>
+                  <span>ضربان مدل</span>
+                  <strong>
+                    {state.heartRate}
+                    <small>bpm</small>
+                  </strong>
+                </div>
+                <div>
+                  <span>
+                    {state.mode === "CW"
+                      ? "گرادیان لحظه‌ای"
+                      : "VTI یک سیکل مدل"}
+                  </span>
+                  <strong>
+                    {(state.mode === "CW" ? gradient : vti)?.toFixed(1) ?? "—"}
+                    <small>{state.mode === "CW" ? "mmHg" : "cm"}</small>
+                  </strong>
+                </div>
+                <div>
+                  <span>
+                    {["PW", "TDI"].includes(state.mode)
+                      ? "PRF مؤثر"
+                      : "منبع داده"}
+                  </span>
+                  <strong>
+                    {["PW", "TDI"].includes(state.mode)
+                      ? `${Math.round(displayedPrf)} Hz`
+                      : "SIM"}
+                  </strong>
+                </div>
               </div>
-              <div>
-                <span>ضربان مدل</span>
-                <strong>
-                  {isModel ? state.heartRate : "—"}
-                  <small>bpm</small>
-                </strong>
-              </div>
-              <div>
-                <span>
-                  {state.mode === "CW" ? "گرادیان لحظه‌ای" : "VTI یک سیکل مدل"}
-                </span>
-                <strong>
-                  {isModel
-                    ? state.mode === "CW"
-                      ? gradient.value === null
-                        ? "—"
-                        : gradient.value.toFixed(1)
-                      : vti === null
-                        ? "—"
-                        : vti.toFixed(1)
-                    : "—"}
-                  <small>{state.mode === "CW" ? "mmHg" : "cm"}</small>
-                </strong>
-              </div>
-              <div>
-                <span>
-                  {isModel && ["PW", "TDI"].includes(state.mode)
-                    ? "PRF مؤثر"
-                    : "منبع داده"}
-                </span>
-                <strong>
-                  {isModel && ["PW", "TDI"].includes(state.mode)
-                    ? `${Math.round(displayedPrf)} Hz`
-                    : isModel
-                      ? "SIM"
-                      : "REAL"}
-                </strong>
-              </div>
-            </div>
-            {isModel && ["PW", "CW", "TDI"].includes(state.mode) && (
+            )}
+            {currentSignal && (
               <div
                 className={`signal-status ${currentSignal.aliased || currentSignal.clipped ? "warning" : ""}`}
               >
@@ -825,7 +949,10 @@ export default function App() {
                 <button
                   key={item.title}
                   className={`${activeLesson === i ? "active" : ""} ${completed.includes(i) ? "complete" : ""}`}
-                  onClick={() => setActiveLesson(i)}
+                  onClick={() => {
+                    if (!isModel) changeSource("model");
+                    setActiveLesson(i);
+                  }}
                   aria-label={`Lesson ${i + 1}`}
                 >
                   <span>
@@ -859,7 +986,10 @@ export default function App() {
               </span>
               <button
                 className="text-button"
-                onClick={() => setActiveLesson((i) => (i + 1) % 4)}
+                onClick={() => {
+                  if (!isModel) changeSource("model");
+                  setActiveLesson((i) => (i + 1) % 4);
+                }}
               >
                 هدف بعدی
                 <ArrowLeft size={14} />

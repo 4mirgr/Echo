@@ -106,6 +106,11 @@ export function PhysiologyPanel({
     </section>
   );
 }
+const ecgPoints = Array.from(
+  { length: 241 },
+  (_, i) => `${(i / 240) * 245},${26 - ecgVoltage(i / 240) * 18}`,
+).join(" ");
+
 export function EcgStrip({
   phase,
   heartRate,
@@ -113,10 +118,6 @@ export function EcgStrip({
   phase: number;
   heartRate: number;
 }) {
-  const points = Array.from(
-    { length: 241 },
-    (_, i) => `${(i / 240) * 245},${26 - ecgVoltage(i / 240) * 18}`,
-  ).join(" ");
   return (
     <div className="ecg-strip" dir="ltr">
       <span className="ecg-label">
@@ -126,7 +127,7 @@ export function EcgStrip({
         {[0, 1, 2].map((i) => (
           <polyline
             key={i}
-            points={points}
+            points={ecgPoints}
             transform={`translate(${i * 245},0)`}
             fill="none"
             stroke="#67d6b3"

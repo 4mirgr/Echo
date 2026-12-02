@@ -1,7 +1,14 @@
-import { useEffect, useRef } from "react";
-import type { Plane, SimState, Vec3 } from "../sim/types";
-import { getPlane, sampleAnatomy, viewQuality } from "../sim/anatomy";
-import { aliasFrequency, effectivePrf, nyquistVelocity } from "../sim/physics";
+import { useEffect, useRef, useState } from "react";
+import type { SimState } from "../sim/types";
+import { viewQuality } from "../sim/anatomy";
+import { effectivePrf, nyquistVelocity } from "../sim/physics";
+import {
+  createRasterWorkspace,
+  renderUltrasound,
+  nextRasterWidth,
+  targetRasterWidth,
+} from "../sim/texture";
+import type { RasterWorkspace } from "../sim/texture";
 
 export interface EchoDisplayProps {
   state: SimState;
@@ -19,42 +26,45 @@ const DEG = Math.PI / 180;
 const clamp = (n: number, lo: number, hi: number) =>
   Math.min(hi, Math.max(lo, n));
 
-function noise(x: number, y: number) {
-  let n = (Math.imul(x + 1, 374761393) + Math.imul(y + 7, 668265263)) | 0;
-  n = Math.imul(n ^ (n >>> 13), 1274126177);
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
-}
-
-function coherentNoise(x: number, y: number) {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const tx = x - ix;
-  const ty = y - iy;
-  const sx = tx * tx * (3 - 2 * tx);
-  const sy = ty * ty * (3 - 2 * ty);
-  return (
-    (noise(ix, iy) * (1 - sx) + noise(ix + 1, iy) * sx) * (1 - sy) +
-    (noise(ix, iy + 1) * (1 - sx) + noise(ix + 1, iy + 1) * sx) * sy
-  );
-}
-
-function worldPoint(plane: Plane, angle: number, depth: number): Vec3 {
-  const along = Math.cos(angle) * depth;
-  const across = Math.sin(angle) * depth;
-  return [
-    plane.origin[0] + plane.forward[0] * along + plane.right[0] * across,
-    plane.origin[1] + plane.forward[1] * along + plane.right[1] * across,
-    plane.origin[2] + plane.forward[2] * along + plane.right[2] * across,
+// Gate/cursor/sweep changes only alter overlays. They need no new B-mode
+// sampling; a frozen, unchanged tissue frame reuses its prepared raster.
+function imageKey(state: SimState, phase: number, frozen: boolean) {
+  const { settings: s, probe: p } = state;
+  const key: (number | string | boolean)[] = [
+    state.view,
+    state.scenario,
+    state.source,
+    phase,
+    p.x,
+    p.y,
+    p.rotation,
+    p.tilt,
+    p.rock,
+    p.contact,
+    s.depth,
+    s.gain,
+    s.dynamicRange,
+    s.frequency,
+    s.focus,
+    s.sectorWidth,
+    ...s.tgc,
   ];
-}
-
-function tgcGain(values: [number, number, number], depthFraction: number) {
-  const t = clamp(depthFraction * 2, 0, 2);
-  const i = Math.min(1, Math.floor(t));
-  return Math.pow(
-    10,
-    (values[i] * (1 - (t - i)) + values[i + 1] * (t - i) - 50) / 65,
-  );
+  if (state.mode === "Color")
+    key.push(
+      "Color",
+      frozen,
+      s.roiLateral,
+      s.roiDepth,
+      s.roiWidth,
+      s.roiHeight,
+      s.prf,
+      s.baseline,
+      s.wallFilter,
+      s.invert,
+      s.colorGain,
+      s.persistence,
+    );
+  return key.join(",");
 }
 
 export function EchoDisplay({
@@ -65,23 +75,76 @@ export function EchoDisplay({
 }: EchoDisplayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
-  const previousColors = useRef<Float32Array | null>(null);
+  const workspaceRef = useRef<RasterWorkspace | null>(null);
+  const imageDataRef = useRef<ImageData | null>(null);
+  const lastImageKey = useRef("");
   const lastState = useRef<SimState | null>(null);
   const lastDraw = useRef(0);
   const lastPhase = useRef<number | null>(null);
+  const visible = useRef(true);
+  const displayWidth = useRef(W);
+  const qualityBudget = useRef({ target: 0, width: 336, meanMs: 0, frames: 0 });
+  const [surfaceRevision, refreshSurface] = useState(0);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const refresh = () => {
+      lastDraw.current = 0;
+      refreshSurface((value) => value + 1);
+    };
+    const visibilityChanged = () => {
+      if (!document.hidden) refresh();
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
+    const intersection =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver((entries) => {
+            const next = entries[0]?.isIntersecting ?? true;
+            if (next !== visible.current) {
+              visible.current = next;
+              if (next) refresh();
+            }
+          });
+    const resize =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver((entries) => {
+            const width = entries[0]?.contentRect.width ?? canvas.clientWidth;
+            if (Math.abs(width - displayWidth.current) > 1) {
+              displayWidth.current = width;
+              refresh();
+            }
+          });
+    displayWidth.current = canvas.clientWidth || W;
+    intersection?.observe(canvas);
+    resize?.observe(canvas);
+    return () => {
+      intersection?.disconnect();
+      resize?.disconnect();
+      document.removeEventListener("visibilitychange", visibilityChanged);
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (
+      !canvas ||
+      document.hidden ||
+      !visible.current ||
+      displayWidth.current <= 0
+    )
+      return;
     const now = performance.now();
-    if (!frozen && lastState.current === state && now - lastDraw.current < 35)
+    if (!frozen && lastState.current === state && now - lastDraw.current < 30)
       return;
     const delta =
       lastPhase.current === null
         ? 0
         : (((phase - lastPhase.current) % 1) + 1) % 1;
-    if (lastState.current !== state || frozen || delta > 0.15)
-      previousColors.current = null;
+    const clearPersistence =
+      lastState.current !== state || frozen || delta > 0.15;
     lastPhase.current = phase;
     lastState.current = state;
     lastDraw.current = now;
@@ -90,171 +153,58 @@ export function EchoDisplay({
     ctx.direction = "ltr";
     const raster = offscreenRef.current ?? document.createElement("canvas");
     offscreenRef.current = raster;
-    const rw = 336;
-    const rh = 243;
-    if (raster.width !== rw) raster.width = rw;
-    if (raster.height !== rh) raster.height = rh;
+    const budget = qualityBudget.current;
+    const target = targetRasterWidth(displayWidth.current);
+    if (budget.target !== target) {
+      budget.target = target;
+      budget.width = target;
+      budget.frames = 0;
+      budget.meanMs = 0;
+    }
+    const rw = budget.width,
+      rh = Math.round((rw * H) / W);
+    if (!workspaceRef.current || workspaceRef.current.width !== rw) {
+      workspaceRef.current = createRasterWorkspace(rw, rh);
+      raster.width = rw;
+      raster.height = rh;
+      imageDataRef.current = null;
+      lastImageKey.current = "";
+    }
     const rctx = raster.getContext("2d");
     if (!rctx) return;
-    const image = rctx.createImageData(rw, rh);
-    const pixels = image.data;
-    const plane = getPlane(state);
+    const key = `${rw}:${imageKey(state, phase, frozen)}`;
+    if (key !== lastImageKey.current) {
+      const start = performance.now();
+      const pixels = renderUltrasound(
+        state,
+        phase,
+        workspaceRef.current,
+        clearPersistence,
+      );
+      const image = imageDataRef.current ?? rctx.createImageData(rw, rh);
+      imageDataRef.current = image;
+      image.data.set(pixels);
+      rctx.putImageData(image, 0, 0);
+      lastImageKey.current = key;
+      const elapsed = performance.now() - start;
+      budget.meanMs = budget.frames
+        ? budget.meanMs * 0.85 + elapsed * 0.15
+        : elapsed;
+      budget.frames++;
+      if (
+        !frozen &&
+        ((budget.frames >= 8 && budget.meanMs > 28) || budget.frames >= 45)
+      ) {
+        budget.width = nextRasterWidth(budget.width, target, budget.meanMs);
+        budget.frames = 0;
+      }
+    }
     const quality = viewQuality(state);
     const settings = state.settings;
     const halfAngle = (settings.sectorWidth * DEG) / 2;
     const pxScale = RADIUS / settings.depth;
     const prf = effectivePrf(settings.prf, settings.depth);
     const nyquist = nyquistVelocity(prf, settings.frequency);
-    const colorMemory = previousColors.current ?? new Float32Array(rw * rh);
-    previousColors.current = colorMemory;
-    const retain = clamp(settings.persistence / 100, 0, 0.88);
-
-    for (let py = 0; py < rh; py++) {
-      const y = (py * H) / rh - APEX_Y;
-      if (y <= 0) continue;
-      for (let px = 0; px < rw; px++) {
-        const x = (px * W) / rw - APEX_X;
-        const radius = Math.hypot(x, y);
-        const angle = Math.atan2(x, y);
-        if (radius > RADIUS || Math.abs(angle) > halfAngle) continue;
-        const depth = radius / pxScale;
-        const at = worldPoint(plane, angle, depth);
-        const sample = sampleAnatomy(at, phase, state.scenario);
-        const grain = noise(px, py);
-        // Correlated, multiplicative scattering texture rather than white
-        // pixel noise. Spatial tissue heterogeneity follows world coordinates
-        // so moving a scan plane does not merely rotate a fixed drawing.
-        const correlation = coherentNoise(px * 0.72, py * 1.38);
-        const speckle =
-          Math.sqrt(-2 * Math.log(Math.max(0.006, correlation))) / 1.55;
-        const tissueHeterogeneity =
-          0.28 +
-          0.72 *
-            coherentNoise(at[0] * 1.7 + at[2] * 0.8, at[1] * 1.1 - at[2] * 0.6);
-        const focus =
-          0.86 + 0.14 * Math.exp(-((depth - settings.focus) ** 2) / 12);
-        const attenuation = Math.exp(-depth * settings.frequency * 0.018);
-        const lowEchoSuppression = sample.echo < 0.04 ? 0.3 : 1;
-        const interfaceBoost = sample.echo > 0.82 ? 1.12 : 1;
-        const signal =
-          Math.max(0, sample.echo) *
-          lowEchoSuppression *
-          tissueHeterogeneity *
-          tgcGain(settings.tgc, depth / settings.depth) *
-          (settings.gain / 52) *
-          attenuation *
-          focus *
-          quality;
-        const compression = Math.log1p(signal * 32) / Math.log(33);
-        const gamma = 1.6 - (settings.dynamicRange - 40) / 110;
-        let gray =
-          232 *
-          Math.pow(clamp(compression, 0, 1), gamma) *
-          (0.32 + speckle * 0.55) *
-          interfaceBoost;
-        gray += (grain * 2.2 * settings.gain) / 55;
-        // Contact loss changes the sampled signal instead of preserving a perfect image.
-        if (quality < 0.12) gray *= 0.15;
-        const index = (py * rw + px) * 4;
-        let red = gray;
-        let green = gray;
-        let blue = gray;
-
-        if (
-          state.mode === "Color" &&
-          Math.abs(angle / halfAngle - settings.roiLateral) <
-            settings.roiWidth &&
-          Math.abs(depth / settings.depth - settings.roiDepth) <
-            settings.roiHeight / 2
-        ) {
-          const ray: Vec3 = [
-            -(
-              plane.forward[0] * Math.cos(angle) +
-              plane.right[0] * Math.sin(angle)
-            ),
-            -(
-              plane.forward[1] * Math.cos(angle) +
-              plane.right[1] * Math.sin(angle)
-            ),
-            -(
-              plane.forward[2] * Math.cos(angle) +
-              plane.right[2] * Math.sin(angle)
-            ),
-          ];
-          const velocity =
-            sample.flow[0] * ray[0] +
-            sample.flow[1] * ray[1] +
-            sample.flow[2] * ray[2];
-          const present =
-            Math.abs(velocity) > settings.wallFilter / 100 && quality > 0.15;
-          let normalized = 0;
-          if (present) {
-            const shift =
-              (2 *
-                settings.frequency *
-                1e6 *
-                velocity *
-                (settings.invert ? -1 : 1)) /
-              1540;
-            const wrapped = aliasFrequency(shift, prf, settings.baseline);
-            normalized =
-              (wrapped * 1540) /
-              (2 * settings.frequency * 1e6) /
-              Math.max(nyquist, 0.001);
-          }
-          const mi = py * rw + px;
-          colorMemory[mi] =
-            normalized * (1 - retain) + colorMemory[mi] * retain;
-          const v = colorMemory[mi];
-          const strength = clamp(Math.abs(v) * (settings.colorGain / 58), 0, 1);
-          if (strength > 0.025 && sample.echo < 0.45 && quality > 0.15) {
-            const texture = 0.6 + grain * 0.4;
-            const amount = 0.8 * clamp(settings.colorGain / 60, 0, 1);
-            const c = strength * 220 * texture;
-            red = gray * (1 - amount) + (v > 0 ? 72 + c : c * 0.08) * amount;
-            green =
-              gray * (1 - amount) +
-              (strength > 0.78 ? c * 0.75 : c * 0.12) * amount;
-            blue = gray * (1 - amount) + (v < 0 ? 90 + c : c * 0.08) * amount;
-          }
-        }
-        pixels[index] = clamp(red, 0, 255);
-        pixels[index + 1] = clamp(green, 0, 255);
-        pixels[index + 2] = clamp(blue, 0, 255);
-        pixels[index + 3] = 255;
-      }
-    }
-    // A spatial point-spread approximation: lower transmit frequency and
-    // tissue away from the focal depth broaden lateral response. This changes
-    // edge resolution as well as brightness; it is not a wave-equation solver.
-    const sourcePixels = new Uint8ClampedArray(pixels);
-    for (let py = 1; py < rh - 1; py++) {
-      const depth = Math.max(0, ((py * H) / rh - APEX_Y) / pxScale);
-      const broadening = clamp(
-        0.26 *
-          (3 / settings.frequency) *
-          (1 + Math.abs(depth - settings.focus) / 5),
-        0.16,
-        0.78,
-      );
-      for (let px = 2; px < rw - 2; px++) {
-        const index = (py * rw + px) * 4;
-        if (!sourcePixels[index + 3]) continue;
-        for (let channel = 0; channel < 3; channel++) {
-          pixels[index + channel] =
-            sourcePixels[index + channel] * (1 - broadening) +
-            (sourcePixels[index - 4 + channel] +
-              sourcePixels[index + 4 + channel]) *
-              broadening *
-              0.4 +
-            (sourcePixels[index - 8 + channel] +
-              sourcePixels[index + 8 + channel]) *
-              broadening *
-              0.1;
-        }
-      }
-    }
-    rctx.putImageData(image, 0, 0);
     ctx.fillStyle = "#030608";
     ctx.fillRect(0, 0, W, H);
     ctx.imageSmoothingEnabled = true;
@@ -408,7 +358,7 @@ export function EchoDisplay({
       ctx.font = "16px sans-serif";
       ctx.fillText("پنجرهٔ آکوستیک مناسب نیست", W / 2, H / 2 + 5);
     }
-  }, [state, phase, frozen]);
+  }, [state, phase, frozen, surfaceRevision]);
 
   function chooseGate(event: React.PointerEvent<HTMLCanvasElement>) {
     if (!onGateChange || state.mode === "CW") return;

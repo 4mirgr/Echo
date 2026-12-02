@@ -1,1 +1,156 @@
-<!doctype html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#10161e"/><meta name="description" content="کارگاه تعاملی آموزش اکوکاردیوگرافی؛ کنترل پروب، داپلر و کلیپ‌های واقعی با منبع مشخص"/><title>EchoLab — کارگاه اکوکاردیوگرافی</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#10161e" />
+    <meta
+      name="description"
+      content="کارگاه تعاملی آموزش اکوکاردیوگرافی؛ کنترل پروب، داپلر و کلیپ‌های واقعی با منبع مشخص"
+    />
+    <title>EchoLab — کارگاه اکوکاردیوگرافی</title>
+    <style>
+      @font-face {
+        font-family: Vazirmatn;
+        src: url("/fonts/Vazirmatn-Regular.woff") format("woff");
+        font-weight: 400;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Vazirmatn;
+        src: url("/fonts/Vazirmatn-Bold.woff") format("woff");
+        font-weight: 700;
+        font-display: swap;
+      }
+      .compat-shell {
+        box-sizing: border-box;
+        max-width: 760px;
+        margin: 24px auto;
+        padding: 24px;
+        background: #161e28;
+        color: #edf3f7;
+        border: 1px solid #465565;
+        border-radius: 12px;
+        font:
+          16px/1.9 Vazirmatn,
+          Tahoma,
+          sans-serif;
+      }
+      .compat-shell[hidden] {
+        display: none;
+      }
+      .compat-shell h1 {
+        margin-top: 0;
+        font-size: 24px;
+      }
+      .compat-shell a {
+        color: #82e9d7;
+        text-decoration: underline;
+      }
+      .compat-shell summary {
+        cursor: pointer;
+        font-weight: 700;
+      }
+      .compat-shell summary:focus,
+      .compat-shell a:focus {
+        outline: 2px solid #82e9d7;
+        outline-offset: 3px;
+      }
+      .compat-shell video,
+      .compat-shell img {
+        display: block;
+        width: 100%;
+        margin-top: 16px;
+        background: #000;
+      }
+      .compat-shell small {
+        display: block;
+        margin-top: 16px;
+      }
+      @supports (font-variation-settings: normal) {
+        @font-face {
+          font-family: "Vazirmatn Variable";
+          src: url("/fonts/Vazirmatn.woff2") format("woff2");
+          font-weight: 100 900;
+          font-style: normal;
+          font-display: swap;
+        }
+        .compat-shell {
+          font-family: "Vazirmatn Variable", Vazirmatn, Tahoma, sans-serif;
+        }
+      }
+      @media (max-width: 520px) {
+        .compat-shell {
+          padding: 16px;
+          margin: 12px 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <section
+      id="compatibility-fallback"
+      class="compat-shell"
+      aria-labelledby="compatibility-title"
+    >
+      <h1 id="compatibility-title">EchoLab — نمایشگر سادهٔ اکو</h1>
+      <p id="compatibility-status" role="status">
+        نمایشگر ساده در دسترس است. نسخهٔ تعاملی در مرورگر سازگار و با جاوااسکریپت
+        فعال باز می‌شود.
+      </p>
+      <p>
+        حرکت پروب، شبیه‌سازی داپلر و ثبت تمرین در این نمایشگر ساده در دسترس
+        نیستند.
+      </p>
+      <noscript>
+        <p>
+          جاوااسکریپت غیرفعال است؛ حرکت پروب، شبیه‌سازی داپلر و ثبت تمرین در این
+          نمایشگر ساده در دسترس نیستند.
+        </p>
+      </noscript>
+      <details>
+        <summary>مشاهدهٔ کلیپ واقعی چهارحفره‌ای A4C</summary>
+        <div id="compatibility-player">
+          <a id="compatibility-play" href="%BASE_URL%media/a4c-normal.mp4">
+            <img
+              src="%BASE_URL%media/a4c-normal.jpg"
+              loading="lazy"
+              width="624"
+              height="480"
+              alt="فریم واقعی نمای چهارحفره‌ای؛ برای پخش کلیپ انتخاب کنید"
+            />
+            پخش کلیپ چهارحفره‌ای
+          </a>
+        </div>
+        <p>
+          <a href="%BASE_URL%media/a4c-normal.mp4">بازکردن فایل MP4</a>
+          ·
+          <a id="compatibility-webm" href="%BASE_URL%media/a4c-normal.webm"
+            >فایل جایگزین WebM</a
+          >
+          ·
+          <a href="%BASE_URL%media/a4c-normal.jpg">مشاهدهٔ تصویر ثابت</a>
+        </p>
+        <p>
+          این کلیپ ضبط‌شده است؛ جابه‌جایی پروب و اندازه‌گیری یا شبیه‌سازی فشار
+          در این نمایشگر انجام نمی‌شود.
+        </p>
+        <small>
+          منبع: CardioNetworks / Vdbilt، AMC / I.A.C. van der Bilt.
+          <a
+            href="https://commons.wikimedia.org/wiki/File:A4C_normal_(CardioNetworks_ECHOpedia).webm"
+            >صفحهٔ منبع</a
+          >
+          ·
+          <a href="https://creativecommons.org/licenses/by-sa/3.0/"
+            >CC BY-SA 3.0</a
+          >. MP4 تبدیل‌شده و تصویر ثابت فریم اول‌اند؛ محتوا و رنگ‌آمیزی تازه‌ای
+          ایجاد نشده است.
+        </small>
+      </details>
+      <p><a href="https://drgerami-md.ir/">بازگشت به سایت اصلی</a></p>
+    </section>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

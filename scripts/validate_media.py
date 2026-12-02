@@ -8,6 +8,7 @@ import argparse
 from datetime import date
 from fractions import Fraction
 import hashlib
+from io import BytesIO
 import json
 import math
 from pathlib import Path
@@ -77,7 +78,7 @@ def validate_repository(root, manifest_path="research/media/manifest.json"):
     if not tools_ready:
         errors.append("ffprobe and ffmpeg are required for media QA")
     try:
-        from PIL import Image
+        from PIL import Image, ImageChops, ImageStat
     except ImportError:
         Image = None
         errors.append("Pillow is required for encoded GIF timing QA (pip install Pillow)")
@@ -112,6 +113,9 @@ def validate_repository(root, manifest_path="research/media/manifest.json"):
                 fail("derivative cannot be its own parent")
             if str(asset.get("modifications", "")).lower().startswith("none"):
                 fail("derivative must describe its modifications")
+        for field in ("fallback_path", "poster_path"):
+            if field in asset and (not isinstance(asset[field], str) or asset[field] not in paths):
+                fail(f"{field} is absent from manifest")
         if not isinstance(asset.get("path"), str):
             fail("path must be a string")
             continue
@@ -128,8 +132,31 @@ def validate_repository(root, manifest_path="research/media/manifest.json"):
             fail("byte count mismatch")
         if hashlib.sha256(payload).hexdigest() != asset.get("sha256"):
             fail("SHA-256 mismatch")
-        if path.suffix not in (".webm", ".gif"):
+        if path.suffix not in (".webm", ".gif", ".mp4", ".jpg"):
             fail("unsupported cine format (review new formats before adding)")
+            continue
+        if path.suffix == ".jpg":
+            if asset.get("media_kind") != "poster" or not isinstance(asset.get("frame_index"), int) or asset["frame_index"] < 0:
+                fail("JPEG must identify its poster role and non-negative source frame_index")
+            if not isinstance(parent, str) or parent not in paths:
+                fail("JPEG poster requires a recorded parent asset")
+            elif Image is not None and tools_ready:
+                try:
+                    with Image.open(path) as poster:
+                        if poster.format != "JPEG" or poster.size != (asset.get("width"), asset.get("height")):
+                            fail("JPEG format/dimensions mismatch")
+                        decoded = subprocess.run(["ffmpeg", "-v", "error", "-i", str(_inside(root, parent)), "-vf",
+                            f"select=eq(n\\,{asset['frame_index']})", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+                            capture_output=True, check=True, timeout=60)
+                        with Image.open(BytesIO(decoded.stdout)) as source_frame:
+                            if source_frame.size != poster.size:
+                                fail("poster source frame dimensions mismatch")
+                            else:
+                                difference = ImageChops.difference(poster.convert("RGB"), source_frame.convert("RGB"))
+                                if max(ImageStat.Stat(difference).mean) > 8:
+                                    fail("poster differs from its decoded source frame (beyond JPEG compression tolerance)")
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    fail(f"poster/source cannot be decoded: {exc}")
             continue
         gif_delays = None
         if path.suffix == ".gif" and Image is not None:
@@ -161,7 +188,7 @@ def validate_repository(root, manifest_path="research/media/manifest.json"):
             continue
         try:
             result = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries",
-                "stream=width,height,r_frame_rate,nb_read_frames", "-show_entries", "format=duration", "-of", "json", str(path)],
+                "stream=codec_type,codec_name,profile,level,pix_fmt,width,height,r_frame_rate,nb_read_frames", "-show_entries", "format=duration", "-of", "json", str(path)],
                 text=True, capture_output=True, check=True, timeout=60)
             probe = json.loads(result.stdout)
             stream = probe["streams"][0]
@@ -172,13 +199,37 @@ def validate_repository(root, manifest_path="research/media/manifest.json"):
             expected_duration = asset.get("duration_seconds") if gif_delays is not None and 0 in gif_delays else asset.get("observed_ffprobe_duration_seconds", asset.get("duration_seconds"))
             if expected_duration is not None and not _near(probe["format"]["duration"], expected_duration):
                 fail(f"decoded duration mismatch: {probe['format']['duration']} vs {expected_duration}")
-            if path.suffix == ".webm":
+            if path.suffix in (".webm", ".mp4"):
                 if "frame_rate" not in asset:
-                    fail("WebM frame_rate is required for cine stepping")
+                    fail("video frame_rate is required for cine stepping")
                 elif Fraction(stream["r_frame_rate"]) != Fraction(str(asset["frame_rate"])):
-                    fail("WebM frame rate mismatch")
+                    fail("video frame rate mismatch")
                 if "frames" in asset and int(stream["nb_read_frames"]) != asset["frames"]:
-                    fail("WebM frame count mismatch")
+                    fail("video frame count mismatch")
+            if path.suffix == ".mp4":
+                if len(probe["streams"]) != 1 or stream.get("codec_type") != "video":
+                    fail("MP4 fallback must contain only the reviewed video stream, without audio")
+                if stream.get("codec_name") != "h264" or asset.get("codec") != "h264":
+                    fail("MP4 fallback must use H.264")
+                if stream.get("pix_fmt") != "yuv420p" or asset.get("pixel_format") != stream.get("pix_fmt"):
+                    fail("MP4 pixel format metadata mismatch: compatible fallback requires yuv420p")
+                if stream.get("profile") not in ("Constrained Baseline", "Baseline") or int(stream.get("level", 999)) > 31:
+                    fail("MP4 fallback must use Baseline profile at level 3.1 or lower")
+                if asset.get("profile") != stream.get("profile") or asset.get("level") != stream.get("level"):
+                    fail("MP4 profile/level metadata mismatch")
+                if asset.get("format") != "video/mp4" or not isinstance(parent, str) or parent not in paths:
+                    fail("MP4 fallback must identify video/mp4 format and recorded parent")
+                # Top-level ISO media boxes: fast-start metadata precedes payload.
+                boxes, offset = {}, 0
+                while offset + 8 <= len(payload):
+                    size = int.from_bytes(payload[offset:offset + 4], "big")
+                    kind = payload[offset + 4:offset + 8]
+                    boxes[kind] = offset
+                    if size < 8:
+                        break
+                    offset += size
+                if b"moov" not in boxes or b"mdat" not in boxes or boxes[b"moov"] > boxes[b"mdat"]:
+                    fail("MP4 fallback must have fast-start metadata before video payload")
             decode = subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(path), "-map", "0:v:0", "-f", "null", "-"],
                                     text=True, capture_output=True, timeout=60)
             if decode.returncode or decode.stderr.strip():
@@ -189,6 +240,17 @@ def validate_repository(root, manifest_path="research/media/manifest.json"):
     # Metadata lineage is checked without trusting URLs or reopening network data.
     by_path = {a["path"]: a for a in assets if isinstance(a, dict) and isinstance(a.get("path"), str)}
     for label, asset in by_path.items():
+        for field, kind in (("fallback_path", "cine"), ("poster_path", "poster")):
+            target = asset.get(field)
+            linked = by_path.get(target) if isinstance(target, str) else None
+            if linked and (linked.get("derived_from") != label or linked.get("media_kind") != kind):
+                errors.append(f"{label}: {field} does not identify a matching source derivative")
+        recorded_parent = asset.get("derived_from")
+        if label.endswith((".mp4", ".jpg")) and isinstance(recorded_parent, str) and recorded_parent in by_path:
+            original = by_path[asset["derived_from"]]
+            for field in ("view", "mode", "clinical_context", "author", "file_page", "width", "height"):
+                if asset.get(field) != original.get(field):
+                    errors.append(f"{label}: derivative changed original {field}")
         seen = {label}
         parent = asset.get("derived_from")
         while isinstance(parent, str) and parent in by_path:
@@ -222,7 +284,7 @@ def main():
     if errors:
         print("Media QA failed:\n" + "\n".join(f"- {error}" for error in errors))
         return 1
-    print("Media QA passed: bytes, SHA-256, metadata, full decode, GIF timing, licenses, lineage, local links.")
+    print("Media QA passed: bytes, SHA-256, metadata, full decode, compatible H.264, decoded posters, GIF timing, licenses, lineage, local links.")
     return 0
 
 

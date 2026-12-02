@@ -310,3 +310,43 @@
     padding: 7px;
   }
 }
+
+/* Physical positioning is retained for browsers without logical properties. */
+.site-account-menu {
+  left: 0;
+  max-height: 80vh;
+  overflow-y: auto;
+}
+.site-account-standalone {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.site-account-trigger,
+.site-account-standalone {
+  min-height: 38px;
+}
+.site-account-links a,
+.site-account-auth-links a,
+.site-account-signout > button {
+  min-height: 38px;
+  font-size: 11px;
+}
+.site-account-menu button {
+  font-family: inherit;
+}
+@media (max-width: 640px) {
+  .site-account-menu {
+    position: fixed;
+    top: 66px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100vh - 82px);
+  }
+  .site-account-links a,
+  .site-account-auth-links a,
+  .site-account-signout > button {
+    min-height: 42px;
+  }
+}

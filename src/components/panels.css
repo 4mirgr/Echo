@@ -1,9 +1,12 @@
 .probe-panel,
 .controls-panel {
+  background: #161e28;
   background: var(--panel, #161e28);
+  border: 1px solid #293440;
   border: 1px solid var(--border, #293440);
   border-radius: 13px;
   overflow: hidden;
+  color: #edf3f7;
   color: var(--text, #edf3f7);
   font-size: 12px;
   min-width: 0;
@@ -453,5 +456,118 @@
   .probe-panel *,
   .controls-panel * {
     transition: none !important;
+  }
+}
+
+/* The input remains a thin visual track with a larger usable hit area. */
+.workstation-range input[type="range"] {
+  height: 28px;
+  margin: 0 0 5px;
+  background-size: 100% 4px !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+}
+.workstation-range input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  background: transparent;
+}
+.workstation-range input[type="range"]::-moz-range-track {
+  height: 4px;
+  background: transparent;
+}
+.workstation-range input[type="range"]::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+}
+.workstation-range input[type="range"]::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+}
+.range-caption {
+  align-items: flex-start;
+  font-size: 11px;
+  line-height: 1.65;
+}
+.range-caption label {
+  min-width: 0;
+}
+.range-caption output {
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 1.65;
+}
+.probe-map-hint {
+  flex-wrap: wrap;
+  line-height: 1.8;
+  padding-inline: 8px;
+}
+.probe-reset,
+.advanced-controls summary {
+  min-height: 36px;
+  line-height: 1.8;
+}
+.invert-toggle {
+  min-height: 44px;
+}
+@media (max-width: 1000px) {
+  .controls-scroll {
+    max-height: none;
+  }
+}
+@media (max-width: 720px) {
+  .probe-slider-grid {
+    column-gap: 18px;
+    row-gap: 9px;
+  }
+  .panel-heading-title {
+    font-size: 14px;
+  }
+  .control-section-label,
+  .control-hint,
+  .panel-source-note {
+    font-size: 11px;
+  }
+  .advanced-controls summary,
+  .probe-reset,
+  .invert-toggle b {
+    font-size: 11px;
+  }
+  .range-caption {
+    font-size: 12px;
+  }
+  .range-caption output {
+    font-size: 11px;
+  }
+  .probe-panel .view-presets button span {
+    font-size: 10px;
+  }
+  .workstation-range input[type="range"] {
+    height: 32px;
+  }
+  .workstation-range input[type="range"]::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -8px;
+  }
+  .workstation-range input[type="range"]::-moz-range-thumb {
+    width: 17px;
+    height: 17px;
+  }
+}
+@media (max-width: 360px) {
+  .probe-slider-grid {
+    column-gap: 14px;
+    padding-inline: 13px;
+  }
+  .range-caption {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .range-caption label {
+    flex: 1 1 100%;
+  }
+  .range-caption output {
+    margin-right: auto;
   }
 }

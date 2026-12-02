@@ -1,0 +1,159 @@
+.reference-player .reference-cine-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 15px;
+  color: #dcece8;
+  font-size: 12px;
+  border-bottom: 1px solid #293943;
+}
+.reference-cine-heading span {
+  color: #98b3b0;
+}
+.reference-player .reference-video-shell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  background: #000;
+}
+.reference-player .reference-video-shell video,
+.reference-player .reference-video-shell .reference-failed-poster {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: min(64vh, 590px);
+  object-fit: contain;
+}
+.reference-player .reference-video-shell video[hidden] {
+  display: none;
+}
+.reference-player .reference-loading {
+  position: absolute;
+  bottom: 12px;
+  margin: 0 12px;
+  padding: 8px 12px;
+  color: #d8e6e5;
+  background: #132227eb;
+  border: 1px solid #36535b;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.reference-player .reference-error {
+  position: absolute;
+  inset: auto 12px 12px;
+  display: block;
+  min-height: 0;
+  text-align: start;
+  padding: 11px;
+  color: #fff3e1;
+  background: #191c24ee;
+  border: 1px solid #9a7960;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.reference-error p {
+  margin: 0 0 8px;
+}
+.reference-error a {
+  margin-inline-start: 14px;
+  text-underline-offset: 3px;
+}
+.reference-player .reference-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 12px;
+  background: #121e27;
+  border-top: 1px solid #2a3943;
+  font-size: 12px;
+  direction: rtl;
+}
+.reference-player .reference-controls button,
+.reference-player .reference-controls select,
+.reference-player .reference-error button {
+  min-height: 38px;
+  padding: 6px 11px;
+  border: 1px solid #3c525b;
+  border-radius: 6px;
+  color: #e6f0ed;
+  background: #21323c;
+  font: inherit;
+  cursor: pointer;
+}
+.reference-player .reference-controls button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.reference-player .reference-controls .reference-play {
+  color: #b7ffeb;
+  border-color: #4a877a;
+}
+.reference-player .reference-controls label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.reference-player .reference-controls output {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  color: #b5c9ca;
+}
+.reference-player .reference-controls .reference-timeline {
+  flex: 1 0 100%;
+  width: 100%;
+}
+.reference-timeline input {
+  min-width: 0;
+  flex: 1;
+  direction: ltr;
+  accent-color: #68ddbd;
+}
+.reference-player .reference-playback-message {
+  color: #e7cda5;
+  line-height: 1.8;
+}
+.reference-player .reference-meta {
+  padding: 9px 14px 12px;
+  color: #a7bcbf;
+  font-size: 12px;
+  line-height: 1.9;
+}
+.reference-player .reference-meta p {
+  margin: 3px 0;
+}
+.reference-meta summary {
+  padding: 4px 0;
+  cursor: pointer;
+  color: #bfd9d2;
+}
+.reference-player button:focus-visible,
+.reference-player select:focus-visible,
+.reference-player input:focus-visible,
+.reference-player summary:focus-visible {
+  outline: 2px solid #7be6cc;
+  outline-offset: 3px;
+}
+@media (max-width: 460px) {
+  .reference-player .reference-cine-heading {
+    align-items: start;
+    font-size: 12px;
+  }
+  .reference-player .reference-controls {
+    gap: 7px;
+    padding: 10px;
+  }
+  .reference-player .reference-controls button {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .reference-player .reference-controls output {
+    margin-inline-start: 0;
+  }
+  .reference-player .reference-video-shell {
+    min-height: 210px;
+  }
+}
