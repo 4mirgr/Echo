@@ -1,11 +1,16 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+
+async function openModel(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "مدل تعاملی", exact: true }).click();
+}
 
 test("workstation modes, probe, freeze, and reference remain distinct", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/");
+  await openModel(page);
   await expect(
     page.getByRole("heading", { name: "کارگاه اکوکاردیوگرافی" }),
   ).toBeVisible();
@@ -33,7 +38,7 @@ test("workstation modes, probe, freeze, and reference remain distinct", async ({
 test("probe changes the rendered scan and resets reproducibly", async ({
   page,
 }) => {
-  await page.goto("/");
+  await openModel(page);
   await page.getByRole("button", { name: "Freeze", exact: true }).click();
   const canvas = page.getByTestId("ultrasound-canvas");
   await expect(canvas).toBeVisible();
@@ -49,7 +54,7 @@ test("probe changes the rendered scan and resets reproducibly", async ({
 test("guided training, record and replay work without an account", async ({
   page,
 }) => {
-  await page.goto("/");
+  await openModel(page);
   await page
     .getByRole("button", { name: "Start recording", exact: true })
     .click();
@@ -75,7 +80,7 @@ test("mobile layout keeps all major panels accessible without horizontal overflo
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await openModel(page);
   await expect(page.getByTestId("ultrasound-canvas")).toBeVisible();
   expect(
     await page.evaluate(
@@ -88,7 +93,7 @@ test("mobile layout keeps all major panels accessible without horizontal overflo
 test("valid UI presets remain recordable after reducing imaging depth", async ({
   page,
 }) => {
-  await page.goto("/");
+  await openModel(page);
   await page.getByLabel("Depth", { exact: true }).fill("8");
   await page.getByRole("button", { name: "TDI", exact: true }).click();
   await page.getByLabel("View", { exact: true }).selectOption("PSAX");
@@ -108,7 +113,7 @@ test("a frozen ten-minute recording auto-stops and stays replayable", async ({
   page,
 }) => {
   await page.clock.install();
-  await page.goto("/");
+  await openModel(page);
   await page
     .getByRole("button", { name: "Start recording", exact: true })
     .click();
@@ -219,4 +224,37 @@ test("hosted account refresh keeps a long username usable on mobile", async ({
   expect(box!.x + box!.width).toBeLessThanOrEqual(391);
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
+});
+
+test("the first scan is a real case and comparison follows the modeled view", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const video = page.getByTestId("reference-video");
+  await expect(video).toBeVisible();
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth))
+    .toBeGreaterThan(0);
+  expect(await video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+  await page
+    .getByLabel("فیلم معاینه")
+    .selectOption({ label: "محور بلند · نارسایی میترال با داپلر رنگی" });
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentSrc))
+    .toContain("plax-color-mr");
+  await page.getByRole("button", { name: "مدل تعاملی", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Color", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByRole("button", { name: "مقایسه با تصویر واقعی همین نما" })
+    .click();
+  const still = page.locator(".reference-compare img");
+  await expect(still).toHaveAttribute("src", /plax-color-mr.jpg$/);
+  await expect
+    .poll(() => still.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await page.getByLabel("View", { exact: true }).selectOption("A4C");
+  await expect(still).toHaveCount(0);
 });

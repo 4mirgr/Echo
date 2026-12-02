@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import type { SimState, Vec3 } from "../sim/types";
+import { useEffect, useRef, useState } from "react";
+import type { SimState, SpectralSample, Vec3 } from "../sim/types";
 import { getPlane, sampleAnatomy, viewQuality } from "../sim/anatomy";
 import {
   aliasFrequency,
@@ -21,6 +21,16 @@ const LEFT = 58;
 const TOP = 20;
 const BOTTOM = 190;
 const RIGHT = W - 22;
+// <=3.13 ms between samples at the lowest supported 40 bpm. Keep aliases as
+// discrete samples: interpolating across a wrapped envelope fabricates velocity.
+const CYCLE_SAMPLES = 480;
+const M_WIDTH = 280;
+const M_HEIGHT = 85;
+interface CycleCache {
+  key: string;
+  spectrum: SpectralSample[];
+  echoes: Float32Array | null;
+}
 const wrap = (v: number) => ((v % 1) + 1) % 1;
 const clamp = (n: number, low: number, high: number) =>
   Math.min(high, Math.max(low, n));
@@ -37,6 +47,19 @@ export function SpectralDisplay({
   const ref = useRef<HTMLCanvasElement>(null);
   const lastDraw = useRef(0);
   const lastState = useRef<SimState | null>(null);
+  const cycleCache = useRef<CycleCache | null>(null);
+  const mRaster = useRef<HTMLCanvasElement | null>(null);
+  const mImage = useRef<ImageData | null>(null);
+  const [fontReady, setFontReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    document.fonts?.ready.then(() => {
+      if (active) setFontReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     const now = performance.now();
     if (!frozen && lastState.current === state && now - lastDraw.current < 35)
@@ -48,6 +71,71 @@ export function SpectralDisplay({
     if (!ctx) return;
     ctx.direction = "ltr";
     const settings = state.settings;
+    // Replay supplies cloned states. Value-based keys avoid rebuilding an
+    // identical periodic acquisition for every recorded step or phase frame.
+    // Gain/sweep are display settings and do not alter the acquired velocity.
+    const acquisitionKey = JSON.stringify([
+      state.mode,
+      state.source,
+      state.view,
+      state.scenario,
+      state.probe,
+      state.heartRate,
+      settings.depth,
+      settings.sampleDepth,
+      settings.sampleWidth,
+      settings.gateLateral,
+      settings.sectorWidth,
+      settings.frequency,
+      settings.prf,
+      settings.baseline,
+      settings.wallFilter,
+      settings.invert,
+      settings.velocityScale,
+    ]);
+    if (cycleCache.current?.key !== acquisitionKey) {
+      const cache: CycleCache = {
+        key: acquisitionKey,
+        spectrum: [],
+        echoes: null,
+      };
+      if (state.mode === "M") {
+        const plane = getPlane(state);
+        const angle =
+          (settings.gateLateral * settings.sectorWidth * Math.PI) / 360;
+        const ray: Vec3 = [
+          plane.forward[0] * Math.cos(angle) + plane.right[0] * Math.sin(angle),
+          plane.forward[1] * Math.cos(angle) + plane.right[1] * Math.sin(angle),
+          plane.forward[2] * Math.cos(angle) + plane.right[2] * Math.sin(angle),
+        ];
+        const points: Vec3[] = Array.from({ length: M_HEIGHT }, (_, y) => {
+          const depth = (y / (M_HEIGHT - 1)) * settings.depth;
+          return [
+            plane.origin[0] + ray[0] * depth,
+            plane.origin[1] + ray[1] * depth,
+            plane.origin[2] + ray[2] * depth,
+          ];
+        });
+        cache.echoes = new Float32Array(CYCLE_SAMPLES * M_HEIGHT);
+        for (let p = 0; p < CYCLE_SAMPLES; p++) {
+          for (let y = 0; y < M_HEIGHT; y++) {
+            cache.echoes[p * M_HEIGHT + y] = sampleAnatomy(
+              points[y],
+              p / CYCLE_SAMPLES,
+              state.scenario,
+            ).echo;
+          }
+        }
+      } else {
+        cache.spectrum = Array.from({ length: CYCLE_SAMPLES }, (_, p) =>
+          spectralSample(state, p / CYCLE_SAMPLES),
+        );
+      }
+      cycleCache.current = cache;
+    }
+    const cache = cycleCache.current;
+    const cycleIndex = (p: number) =>
+      Math.round(wrap(p) * CYCLE_SAMPLES) % CYCLE_SAMPLES;
     const duration = (4 * 50) / settings.sweepSpeed;
     const width = RIGHT - LEFT;
     const height = BOTTOM - TOP;
@@ -58,34 +146,22 @@ export function SpectralDisplay({
     ctx.fillStyle = "#6f8996";
 
     if (state.mode === "M") {
-      const plane = getPlane(state);
       const quality = viewQuality(state);
-      const angle =
-        (settings.gateLateral * settings.sectorWidth * Math.PI) / 360;
-      const ray: Vec3 = [
-        plane.forward[0] * Math.cos(angle) + plane.right[0] * Math.sin(angle),
-        plane.forward[1] * Math.cos(angle) + plane.right[1] * Math.sin(angle),
-        plane.forward[2] * Math.cos(angle) + plane.right[2] * Math.sin(angle),
-      ];
-      const rw = 280;
-      const rh = 85;
-      const buffer = ctx.createImageData(rw, rh);
+      const rw = M_WIDTH;
+      const rh = M_HEIGHT;
+      const buffer =
+        mImage.current ?? (mImage.current = ctx.createImageData(rw, rh));
       for (let x = 0; x < rw; x++) {
         const t = wrap(
           phase - ((1 - x / (rw - 1)) * duration * state.heartRate) / 60,
         );
+        const offset = cycleIndex(t) * M_HEIGHT;
         for (let y = 0; y < rh; y++) {
-          const depth = (y / (rh - 1)) * settings.depth;
-          const point: Vec3 = [
-            plane.origin[0] + ray[0] * depth,
-            plane.origin[1] + ray[1] * depth,
-            plane.origin[2] + ray[2] * depth,
-          ];
-          const sample = sampleAnatomy(point, t, state.scenario);
+          const echo = cache.echoes![offset + y];
           const value =
             255 *
             Math.pow(
-              clamp(((sample.echo * settings.gain) / 55) * quality, 0, 1),
+              clamp(((echo * settings.gain) / 55) * quality, 0, 1),
               0.7,
             ) *
             (0.4 + grain(x, y) * 0.65);
@@ -96,9 +172,10 @@ export function SpectralDisplay({
           buffer.data[i + 3] = 255;
         }
       }
-      const raster = document.createElement("canvas");
-      raster.width = rw;
-      raster.height = rh;
+      const raster =
+        mRaster.current ?? (mRaster.current = document.createElement("canvas"));
+      if (raster.width !== rw) raster.width = rw;
+      if (raster.height !== rh) raster.height = rh;
       raster.getContext("2d")?.putImageData(buffer, 0, 0);
       ctx.drawImage(raster, LEFT, TOP, width, height);
       ctx.textAlign = "right";
@@ -149,7 +226,7 @@ export function SpectralDisplay({
         const t = wrap(
           phase - ((1 - x / width) * duration * state.heartRate) / 60,
         );
-        const sample = spectralSample(state, t);
+        const sample = cache.spectrum[cycleIndex(t)];
         if (
           !sample.valid ||
           Math.abs(sample.measuredVelocity) < settings.wallFilter / 100
@@ -196,12 +273,14 @@ export function SpectralDisplay({
       if (!anyValid) {
         ctx.fillStyle = "#81939c";
         ctx.textAlign = "center";
-        ctx.font = "13px sans-serif";
+        ctx.font = "13px Vazirmatn, Tahoma, sans-serif";
+        ctx.direction = "rtl";
         ctx.fillText(
           "سیگنال مناسب در مسیر نمونه وجود ندارد",
           LEFT + width / 2,
           TOP + height / 2 - 12,
         );
+        ctx.direction = "ltr";
       }
       const current = spectralSample(state, phase);
       if (current.aliased || current.clipped) {
@@ -240,7 +319,7 @@ export function SpectralDisplay({
     ctx.moveTo(RIGHT, TOP);
     ctx.lineTo(RIGHT, BOTTOM);
     ctx.stroke();
-  }, [state, phase, frozen]);
+  }, [state, phase, frozen, fontReady]);
   return (
     <canvas
       ref={ref}

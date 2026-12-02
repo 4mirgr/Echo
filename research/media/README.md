@@ -17,3 +17,16 @@ These are genuine recorded echocardiograms collected for research and design rev
 These Doppler colors depict recorded flow information, **not pressure**. A pressure/gradient teaching model must be labeled separately. Scanner ECG, scale, and timing visible in the recordings belong to the source acquisitions.
 
 [All file attributions](ATTRIBUTION.md) · [Source URLs, hashes, revisions, and metadata](manifest.json) · [Provenance, licensing, and limitations](../../docs/research/media-provenance.md)
+
+## Browser-compatible training recordings
+
+Only the active recording is loaded by the trainer. The original WebM is preferred where supported; a local H.264 MP4 can be selected automatically after an unsupported format or decoding error. The still poster is the actual first frame of the matching original recording. Playback, frame stepping, scrub and speed have their own recording timeline; modeled heart rate and probe settings do not alter it. Reduced-motion preferences start the player paused, with a manual Play button.
+
+| Reference | Compatible cine | Decoded still | Original author |
+| --- | --- | --- | --- |
+| A4C normal | [a4c-normal.mp4](a4c-normal.mp4) | [a4c-normal.jpg](a4c-normal.jpg) | CardioNetworks / Vdbilt |
+| PLAX normal | [plax-normal.mp4](plax-normal.mp4) | [plax-normal.jpg](plax-normal.jpg) | CardioNetworks / Vdbilt |
+| PSAX papillary normal | [psax-papillary-normal.mp4](psax-papillary-normal.mp4) | [psax-papillary-normal.jpg](psax-papillary-normal.jpg) | CardioNetworks / Vdbilt |
+| PLAX Color, pathological mitral-valve cleft with MR | [plax-color-mr.mp4](plax-color-mr.mp4) | [plax-color-mr.jpg](plax-color-mr.jpg) | CardioNetworks / Secretariat; AMC Echolab, AMC, The Netherlands |
+
+Every source and adaptation remains **CC BY-SA 3.0**; attribution and transformation details are in [ATTRIBUTION.md](ATTRIBUTION.md) and [manifest.json](manifest.json). Four MP4 copies and four JPEG posters add approximately 1.15 MB; the complete media collection remains approximately 3.3 MB. JPEG/MP4 compression may change pixel precision, never the stated source identity. These recordings cannot provide arbitrary out-of-plane views or measured pressures.

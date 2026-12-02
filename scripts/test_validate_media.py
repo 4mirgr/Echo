@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import subprocess
 import unittest
 
 from PIL import Image
@@ -110,6 +111,53 @@ class MediaValidationTests(unittest.TestCase):
         self.asset["derived_from"] = self.asset["path"]
         self.write_manifest()
         self.assertIn("cyclic derivative lineage", self.problems())
+
+    def add_derivative(self, name, **fields):
+        path = self.media / name
+        data = json.loads((self.media / "manifest.json").read_text())
+        asset = {**self.asset, "path": "research/media/" + name, "derived_from": self.asset["path"],
+                 "modifications": "Decoded and transcoded test fixture", **fields}
+        payload = path.read_bytes()
+        asset.update(bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+        data["assets"].append(asset)
+        (self.media / "manifest.json").write_text(json.dumps(data))
+
+    def test_h264_fallback_decodes_and_has_compatible_pixel_format(self):
+        target = self.media / "cine.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.media / "cine.gif"), "-r", "25", "-c:v", "libx264",
+                        "-profile:v", "baseline", "-level:v", "3.1", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)], check=True)
+        self.add_derivative("cine.mp4", duration_seconds=0.08, frame_rate="25/1", frames=2, format="video/mp4",
+                            codec="h264", pixel_format="yuv420p", profile="Constrained Baseline", level=31, media_kind="cine")
+        self.assertEqual(self.problems(), "")
+        data = json.loads((self.media / "manifest.json").read_text())
+        data["assets"][-1]["pixel_format"] = "yuv444p"
+        (self.media / "manifest.json").write_text(json.dumps(data))
+        self.assertIn("MP4 pixel format metadata mismatch", self.problems())
+
+    def test_poster_matches_a_decoded_parent_frame(self):
+        Image.new("RGB", (12, 10), "black").save(self.media / "cine.jpg")
+        self.add_derivative("cine.jpg", format="image/jpeg", media_kind="poster", frame_index=0,
+                            source_timestamp_seconds=0)
+        # A poster has no cine timeline or frame count.
+        data = json.loads((self.media / "manifest.json").read_text())
+        for field in ("duration_seconds", "frames"):
+            data["assets"][-1].pop(field, None)
+        (self.media / "manifest.json").write_text(json.dumps(data))
+        self.assertEqual(self.problems(), "")
+        Image.new("RGB", (12, 10), "white").save(self.media / "cine.jpg")
+        payload = (self.media / "cine.jpg").read_bytes()
+        data["assets"][-1].update(bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+        (self.media / "manifest.json").write_text(json.dumps(data))
+        self.assertIn("poster differs from its decoded source frame", self.problems())
+
+    def test_fallback_and_poster_links_need_manifest_assets(self):
+        self.asset.update(fallback_path="research/media/missing.mp4", poster_path="research/media/missing.jpg")
+        self.write_manifest()
+        self.assertIn("fallback_path is absent from manifest", self.problems())
+        self.assertIn("poster_path is absent from manifest", self.problems())
+        self.asset["poster_path"] = self.asset["path"]
+        self.write_manifest()
+        self.assertIn("poster_path does not identify a matching source derivative", self.problems())
 
 
 if __name__ == "__main__":

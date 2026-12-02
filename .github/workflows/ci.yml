@@ -36,10 +36,15 @@ jobs:
         run: |
           python -m unittest discover -s scripts -p 'test_*.py'
           npm run qa:media
-      - name: Install browser
-        run: npx playwright install --with-deps chromium
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: Test workstation in Chromium
         run: npm run test:e2e
+      - name: Check real cine, fonts, narrow layout and compatibility viewer on Firefox and WebKit
+        run: |
+          for browser in firefox webkit; do
+            npx playwright test --browser="$browser" tests/compatibility.spec.ts tests/typography.spec.ts tests/workstation.spec.ts --grep='disabled scripting|missing canvas|failed application import|newer native timeout|the first scan|mobile layout|woff|WOFF'
+          done
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

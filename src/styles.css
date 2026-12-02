@@ -1,7 +1,15 @@
 @font-face {
   font-family: Vazirmatn;
-  src: url("/fonts/Vazirmatn.woff2") format("woff2");
-  font-weight: 100 900;
+  src: url("/fonts/Vazirmatn-Regular.woff") format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: Vazirmatn;
+  src: url("/fonts/Vazirmatn-Bold.woff") format("woff");
+  font-weight: 700;
+  font-style: normal;
   font-display: swap;
 }
 :root {
@@ -21,6 +29,19 @@
   --accent-dark: #163c38;
   --amber: #e5b06a;
 }
+/* Static WOFF is the baseline; variable fonts are progressive enhancement. */
+@supports (font-variation-settings: normal) {
+  @font-face {
+    font-family: "Vazirmatn Variable";
+    src: url("/fonts/Vazirmatn.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+  }
+  :root {
+    font-family: "Vazirmatn Variable", Vazirmatn, Tahoma, sans-serif;
+  }
+}
 * {
   box-sizing: border-box;
 }
@@ -30,8 +51,18 @@ body {
 }
 button,
 input,
-select {
+select,
+textarea,
+option,
+optgroup {
   font: inherit;
+}
+button,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 button,
 select {
@@ -75,6 +106,8 @@ select {
   border-radius: 6px;
   padding: 7px 10px;
   min-width: 105px;
+  min-height: 36px;
+  max-width: 100%;
 }
 h1,
 h2,
@@ -101,11 +134,13 @@ b {
 }
 .app-header {
   height: 88px;
+  border-bottom: 1px solid #293543;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 30px;
+  padding: 0 30px;
   padding: 0 max(30px, calc((100vw - 1580px) / 2));
   background: #111923;
 }
@@ -115,6 +150,7 @@ b {
   gap: 12px;
   direction: ltr;
   flex-shrink: 0;
+  min-width: 0;
 }
 .brand-symbol {
   width: 43px;
@@ -167,6 +203,7 @@ b {
   display: flex;
   align-items: center;
   gap: 22px;
+  min-width: 0;
 }
 .educational-tag {
   font-size: 11px;
@@ -188,8 +225,8 @@ b {
 .icon-button {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: 6px;
   color: #90a4b6;
 }
@@ -300,6 +337,7 @@ h1 {
   display: flex;
   gap: 10px;
   align-items: center;
+  min-width: 0;
 }
 .case-select label {
   color: var(--muted);
@@ -332,7 +370,9 @@ h1 {
   min-width: 0;
 }
 .panel {
+  background: #151e28;
   background: var(--panel);
+  border: 1px solid #293543;
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
@@ -1010,7 +1050,12 @@ h2 {
 }
 .modal-backdrop {
   position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
+  background: rgba(6, 12, 18, 0.79);
   background: #060c12c9;
   backdrop-filter: blur(7px);
   display: flex;
@@ -1484,5 +1529,355 @@ h2 {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Keep Persian UI text in the local family, including native form controls. */
+:root button,
+:root input,
+:root select,
+:root textarea,
+:root option,
+:root optgroup,
+:root summary {
+  font-family: Vazirmatn, Tahoma, sans-serif;
+}
+@supports (font-variation-settings: normal) {
+  :root button,
+  :root input,
+  :root select,
+  :root textarea,
+  :root option,
+  :root optgroup,
+  :root summary {
+    font-family: "Vazirmatn Variable", Vazirmatn, Tahoma, sans-serif;
+  }
+}
+.acquisition-metrics strong,
+.heart-control strong,
+.contact-summary b {
+  font-family: ui-monospace, Vazirmatn, Tahoma, monospace;
+}
+.page-heading > div,
+.session-identity,
+.case-select select,
+.lesson-body > div,
+.recording-heading > div,
+.acquisition-metrics > div {
+  min-width: 0;
+}
+.session-identity,
+.case-select,
+.recording-actions,
+.training-footer,
+.pressure-legend {
+  flex-wrap: wrap;
+}
+.case-select select {
+  text-overflow: ellipsis;
+}
+#clinical-study {
+  direction: rtl;
+  min-width: 0;
+  max-width: 330px;
+}
+.reference-compare {
+  margin-top: 12px;
+  padding: 10px 12px;
+}
+.reference-compare > button {
+  min-height: 34px;
+  text-align: right;
+  line-height: 1.8;
+}
+.reference-compare figure {
+  margin: 10px 0 0;
+}
+.reference-compare img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #000;
+  border: 1px solid #334453;
+  border-radius: 4px;
+}
+.reference-compare figcaption {
+  color: #97aebd;
+  font-size: 10px;
+  line-height: 1.9;
+  padding-top: 8px;
+  overflow-wrap: break-word;
+}
+.reference-compare figcaption a {
+  color: #99dbc7;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* Older layouts simply stack the still below the scan. */
+@supports selector(:has(*)) {
+  @media (min-width: 1360px) {
+    .imaging-column:has(.reference-compare > button[aria-expanded="true"]) {
+      display: grid;
+      grid-template-columns: minmax(430px, 1fr) minmax(230px, 0.6fr);
+      gap: 12px;
+      align-items: start;
+    }
+    .imaging-column:has(.reference-compare > button[aria-expanded="true"])
+      > .imaging-panel {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    .imaging-column:has(.reference-compare > button[aria-expanded="true"])
+      > .reference-compare {
+      grid-column: 2;
+      grid-row: 1;
+      margin-top: 0;
+    }
+    .imaging-column:has(.reference-compare > button[aria-expanded="true"])
+      > .acquisition-metrics,
+    .imaging-column:has(.reference-compare > button[aria-expanded="true"])
+      > .signal-status {
+      grid-column: 1 / -1;
+    }
+  }
+}
+@supports not (display: grid) {
+  .workstation-grid > * + *,
+  .learning-grid > * + * {
+    margin-top: 14px;
+  }
+}
+@media (max-width: 1000px) {
+  .session-bar {
+    flex-wrap: wrap;
+  }
+  .case-select {
+    flex: 1 1 290px;
+  }
+  #clinical-study {
+    flex: 1;
+    max-width: 100%;
+  }
+}
+@media (max-width: 720px) {
+  .page-heading p {
+    font-size: 11px;
+  }
+  .session-bar,
+  .workstation-grid {
+    width: 100%;
+  }
+  .session-identity {
+    row-gap: 8px;
+  }
+  .case-select {
+    flex-basis: 100%;
+    row-gap: 8px;
+  }
+  .case-select label {
+    font-size: 11px;
+  }
+  .case-select select {
+    font-size: 11px;
+    min-height: 38px;
+  }
+  #clinical-study {
+    width: calc(100% - 65px);
+    max-width: none;
+  }
+  .mode-buttons button,
+  .source-switch button {
+    min-height: 36px;
+  }
+  .mode-buttons button {
+    font-size: 11px;
+  }
+  .transport-buttons button {
+    width: 34px;
+    height: 36px;
+  }
+  .cycle-scrub,
+  .cycle-scrub input {
+    min-width: 0;
+  }
+  .cycle-scrub input {
+    height: 28px;
+  }
+  .lesson-steps small,
+  .lesson-body p,
+  .training-footer,
+  .reference-meta,
+  .quiet-note {
+    font-size: 11px;
+  }
+  .lesson-steps > button {
+    min-height: 60px;
+  }
+  .training-footer > span {
+    max-width: 100%;
+    line-height: 1.9;
+  }
+  .recording-actions {
+    gap: 8px;
+  }
+  .recording-actions > button {
+    min-height: 38px;
+  }
+  .reference-controls button,
+  .reference-controls select {
+    min-height: 38px;
+    font-size: 11px;
+  }
+  .reference-controls label {
+    font-size: 11px;
+    line-height: 1.8;
+  }
+  .reference-timeline {
+    flex-basis: 100%;
+  }
+  .reference-controls input {
+    min-height: 28px;
+  }
+  .reference-video-shell {
+    min-height: 190px;
+  }
+  .help-dialog {
+    max-height: 85vh;
+  }
+}
+@media (max-width: 420px) {
+  .app-header {
+    gap: 8px;
+    padding: 0 10px;
+  }
+  .brand {
+    gap: 7px;
+  }
+  .brand-symbol {
+    width: 31px;
+    height: 35px;
+  }
+  .brand > span:last-child {
+    font-size: 21px;
+  }
+  .brand small {
+    font-size: 5.5px;
+    letter-spacing: 0.65px;
+    white-space: nowrap;
+  }
+  .header-right {
+    gap: 7px;
+    flex-shrink: 0;
+  }
+  .app-header .icon-button {
+    width: 34px;
+    height: 38px;
+  }
+  .page-heading {
+    flex-wrap: wrap;
+  }
+  .page-heading > div:first-child {
+    flex: 1 1 190px;
+  }
+  h1 {
+    font-size: 19px;
+    line-height: 1.8;
+  }
+  .page-heading p {
+    max-width: none;
+  }
+  .heading-actions {
+    margin-right: auto;
+  }
+  .imaging-header {
+    flex-wrap: wrap;
+  }
+  .source-switch {
+    max-width: 100%;
+  }
+  .source-switch button {
+    white-space: normal;
+  }
+  .mode-toolbar {
+    padding: 8px;
+  }
+  .mode-buttons {
+    gap: 3px;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .mode-buttons button {
+    min-width: 30px;
+    padding: 5px 6px;
+  }
+  .screen-topline {
+    padding-inline: 10px;
+  }
+  .playback-toolbar {
+    flex-wrap: wrap;
+  }
+  .transport-label {
+    display: none;
+  }
+  .acquisition-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 13px;
+  }
+  .acquisition-metrics > div:nth-child(2) {
+    border-left: 0;
+  }
+  .acquisition-metrics span {
+    font-size: 10px;
+  }
+  .acquisition-metrics strong {
+    font-size: 14px;
+  }
+  .pressure-legend {
+    row-gap: 8px;
+    column-gap: 15px;
+  }
+  .app-footer > span:first-child {
+    flex-wrap: wrap;
+    line-height: 1.8;
+  }
+  .toast {
+    width: calc(100% - 24px);
+    max-width: 360px;
+    left: 12px;
+    transform: none;
+  }
+}
+@media (pointer: coarse) {
+  .icon-button,
+  .secondary-button,
+  .record-button,
+  .reference-controls button {
+    min-height: 40px;
+  }
+  .heart-control input[type="range"] {
+    height: 30px;
+  }
+}
+
+/* Keep keyboard focus visible even without :focus-visible support. */
+button:focus,
+a:focus,
+input:focus,
+select:focus,
+textarea:focus,
+summary:focus,
+.chest-map:focus {
+  outline: 2px solid #5ed7bc;
+  outline-offset: 3px;
+}
+@supports selector(:focus-visible) {
+  button:focus:not(:focus-visible),
+  a:focus:not(:focus-visible),
+  input:focus:not(:focus-visible),
+  select:focus:not(:focus-visible),
+  textarea:focus:not(:focus-visible),
+  summary:focus:not(:focus-visible),
+  .chest-map:focus:not(:focus-visible) {
+    outline: none;
   }
 }

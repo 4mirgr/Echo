@@ -111,7 +111,7 @@ export function parseSession(text: string): TrainingSession {
   if (r.version !== 1) fail();
   const steps = validateSteps(r.steps);
   const duration = number(r.durationMs, 0, 600000);
-  if (duration < steps.at(-1)!.at) fail();
+  if (duration < steps[steps.length - 1].at) fail();
   return {
     version: 1,
     createdAt: typeof r.createdAt === "string" ? r.createdAt.slice(0, 80) : "",
@@ -124,7 +124,7 @@ export function createSession(steps: SessionStep[]): TrainingSession {
   return {
     version: 1,
     createdAt: new Date().toISOString(),
-    durationMs: safe.at(-1)!.at,
+    durationMs: safe[safe.length - 1].at,
     steps: safe,
   };
 }

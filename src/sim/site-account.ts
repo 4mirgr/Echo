@@ -1,3 +1,5 @@
+import { requestDeadline } from "../compat";
+
 /** This client only uses the main site's HttpOnly-cookie account boundary. */
 export interface SiteAccount {
   id: string;
@@ -141,6 +143,8 @@ export function createSiteAccountClient({
     expectedSubject?: string,
   ): Promise<{ status: number; value: unknown }> => {
     let response: Response;
+    // Include body reading in the deadline, not just receipt of response headers.
+    const deadline = requestDeadline(path === "refresh" ? 30_000 : 16_000);
     try {
       response = await fetcher(`/api/account/${path}`, {
         method: post ? "POST" : "GET",
@@ -154,15 +158,21 @@ export function createSiteAccountClient({
           ? { body: JSON.stringify(expectedSubject ? { expectedSubject } : {}) }
           : {}),
         // Refresh may need two bounded provider stages; match the shared account client.
-        signal: AbortSignal.timeout(path === "refresh" ? 30_000 : 16_000),
+        signal: deadline.signal,
       });
-    } catch {
+      if (response.status === 400 || response.status === 401)
+        return { status: response.status, value: null };
+      if (!response.ok) throw new SiteAccountUnavailable(response.status);
+      return {
+        status: response.status,
+        value: await readBoundedJson(response),
+      };
+    } catch (error) {
+      if (error instanceof SiteAccountUnavailable) throw error;
       throw new SiteAccountUnavailable();
+    } finally {
+      deadline.dispose();
     }
-    if (response.status === 400 || response.status === 401)
-      return { status: response.status, value: null };
-    if (!response.ok) throw new SiteAccountUnavailable(response.status);
-    return { status: response.status, value: await readBoundedJson(response) };
   };
   return {
     getSession(): Promise<SiteAccount | null> {
