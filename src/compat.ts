@@ -48,22 +48,24 @@ export function enableFallbackPlayer(): void {
     event.preventDefault();
     const video = document.createElement("video");
     const webm = document.getElementById("compatibility-webm");
-    const source = video.canPlayType("video/mp4")
-      ? link.href
-      : video.canPlayType("video/webm") && webm instanceof HTMLAnchorElement
-        ? webm.href
-        : undefined;
-    if (!source) {
-      window.location.assign(link.href);
-      return;
-    }
     video.controls = true;
     video.playsInline = true;
     video.preload = "none";
     video.setAttribute("aria-label", "کلیپ واقعی چهارحفره‌ای؛ نمایشگر ساده");
     const poster = shell.querySelector("img");
     if (poster) video.poster = poster.src;
-    video.src = source;
+    // Let the native player advance to the next file when a format is
+    // advertised by the browser but the first response cannot be decoded.
+    for (const [url, type] of [
+      [link.href, "video/mp4"],
+      [webm instanceof HTMLAnchorElement ? webm.href : "", "video/webm"],
+    ]) {
+      if (!url) continue;
+      const source = document.createElement("source");
+      source.src = url;
+      source.type = type;
+      video.appendChild(source);
+    }
     shell.textContent = "";
     shell.appendChild(video);
     // This is a user gesture, never an automatic media request during startup.

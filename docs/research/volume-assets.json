@@ -1,0 +1,48 @@
+{
+  "source": "https://doi.org/10.5281/zenodo.30999",
+  "sourceArchive": "vol_A_aw_1.tar.gz",
+  "sourceArchiveSha256": "002c159c498e923c94c37828cf4554bb4c2e1a48b285f9630c06fea98f3797c2",
+  "license": "CC0-1.0",
+  "atlases": [
+    {
+      "file": "vol-a-aw1-p00.jpg",
+      "bytes": 294307,
+      "sha256": "8117430813aee33a31d426a2810e0af485cf7e1b0ad7d4800a62b055fb4e19c5"
+    },
+    {
+      "file": "vol-a-aw1-p01.jpg",
+      "bytes": 295479,
+      "sha256": "fd51a28f43f8459fef072f04bf2abcd7864c29b8c8ec26cc144a524cee0b1937"
+    },
+    {
+      "file": "vol-a-aw1-p02.jpg",
+      "bytes": 294976,
+      "sha256": "8114216b63727dcb12a299bfcdfc1e74a8645f0364ad3a8fc6852929859f0866"
+    },
+    {
+      "file": "vol-a-aw1-p03.jpg",
+      "bytes": 294078,
+      "sha256": "df87b236d2f698f775f56bb9ae9d2ab069677a376547aac09752169626cf2d80"
+    },
+    {
+      "file": "vol-a-aw1-p04.jpg",
+      "bytes": 293486,
+      "sha256": "5604330bb1a1a5059e2f17f9a94b4303538a1baf1561db4a36ba78c7c005c4f4"
+    },
+    {
+      "file": "vol-a-aw1-p05.jpg",
+      "bytes": 292251,
+      "sha256": "b0c4f304750448e41efa33b9ded8f42609ac52faf92eddce326aa30af90495c7"
+    },
+    {
+      "file": "vol-a-aw1-p06.jpg",
+      "bytes": 292277,
+      "sha256": "4e66901a93eba55e88a92f593a810de9c120ec67a43d821d27fd52a1900c9674"
+    },
+    {
+      "file": "vol-a-aw1-p07.jpg",
+      "bytes": 293231,
+      "sha256": "cf1a3fd7fc979594ff00f96bb5b74e8afab34b135c782219451634c1763440ee"
+    }
+  ]
+}
