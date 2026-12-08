@@ -20,7 +20,7 @@ These Doppler colors depict recorded flow information, **not pressure**. A press
 
 ## Browser-compatible training recordings
 
-Only the active recording is loaded by the trainer. The original WebM is preferred where supported; a local H.264 MP4 can be selected automatically after an unsupported format or decoding error. The still poster is the actual first frame of the matching original recording. Playback, frame stepping, scrub and speed have their own recording timeline; modeled heart rate and probe settings do not alter it. Reduced-motion preferences start the player paused, with a manual Play button.
+Only the active recording is loaded by the trainer. The player has a local H.264 MP4 and a WebM for each study. The still poster is the actual first frame of the matching original recording. Playback, frame stepping, scrub and speed have their own recording timeline; modeled heart rate and probe settings do not alter it. Reduced-motion preferences start the player paused, with a manual Play button.
 
 | Reference | Compatible cine | Decoded still | Original author |
 | --- | --- | --- | --- |
@@ -28,5 +28,11 @@ Only the active recording is loaded by the trainer. The original WebM is preferr
 | PLAX normal | [plax-normal.mp4](plax-normal.mp4) | [plax-normal.jpg](plax-normal.jpg) | CardioNetworks / Vdbilt |
 | PSAX papillary normal | [psax-papillary-normal.mp4](psax-papillary-normal.mp4) | [psax-papillary-normal.jpg](psax-papillary-normal.jpg) | CardioNetworks / Vdbilt |
 | PLAX Color, pathological mitral-valve cleft with MR | [plax-color-mr.mp4](plax-color-mr.mp4) | [plax-color-mr.jpg](plax-color-mr.jpg) | CardioNetworks / Secretariat; AMC Echolab, AMC, The Netherlands |
+| Apical two-chamber | [a2c-normal.mp4](a2c-normal.mp4) | [a2c-normal.jpg](a2c-normal.jpg) | CardioNetworks / Vdbilt |
+| Apical three-chamber | [a3c-normal.mp4](a3c-normal.mp4) | [a3c-normal.jpg](a3c-normal.jpg) | CardioNetworks / Vdbilt |
+| Apical five-chamber | [a5c-normal.mp4](a5c-normal.mp4) | [a5c-normal.jpg](a5c-normal.jpg) | CardioNetworks / Vdbilt |
+| Subcostal | [subcostal-normal.mp4](subcostal-normal.mp4) | [subcostal-normal.jpg](subcostal-normal.jpg) | CardioNetworks / Vdbilt |
+| Parasternal short axis at apical level | [psax-apical-normal.mp4](psax-apical-normal.mp4) | [psax-apical-normal.jpg](psax-apical-normal.jpg) | CardioNetworks / Vdbilt |
+| Suprasternal | [suprasternal-normal.mp4](suprasternal-normal.mp4) | [suprasternal-normal.jpg](suprasternal-normal.jpg) | CardioNetworks / Vdbilt |
 
-Every source and adaptation remains **CC BY-SA 3.0**; attribution and transformation details are in [ATTRIBUTION.md](ATTRIBUTION.md) and [manifest.json](manifest.json). Four MP4 copies and four JPEG posters add approximately 1.15 MB; the complete media collection remains approximately 3.3 MB. JPEG/MP4 compression may change pixel precision, never the stated source identity. These recordings cannot provide arbitrary out-of-plane views or measured pressures.
+All ten studies and their adaptations carry CC BY-SA 3.0. The collection totals 7.43 MB including the two GIFs. Each recording retains its own view and acquisition timing. [Authors and transformations](ATTRIBUTION.md) · [File records](manifest.json)

@@ -1,0 +1,83 @@
+.volume-display {
+  background: #101a21;
+  color: #d3e2e4;
+  font-size: 13px;
+  line-height: 1.8;
+  direction: rtl;
+}
+.volume-field {
+  min-height: 210px;
+  display: grid;
+  place-items: center;
+  background: #000;
+  color: #bfd2d5;
+}
+.volume-field > [role="alert"] {
+  margin: 20px;
+}
+.volume-plane {
+  width: 100%;
+  touch-action: pan-y;
+  cursor: ew-resize;
+}
+.volume-plane canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: min(60vh, 530px);
+  object-fit: contain;
+}
+.volume-display :focus-visible {
+  outline: 2px solid #78e2c6;
+  outline-offset: -2px;
+}
+.volume-transport {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border-top: 1px solid #31444b;
+}
+.volume-display button {
+  min-height: 40px;
+  padding: 5px 12px;
+  border: 1px solid #4a8076;
+  border-radius: 6px;
+  background: #1e3237;
+  font: inherit;
+  color: #c4f6e8;
+  cursor: pointer;
+}
+.volume-display button:disabled {
+  opacity: 0.5;
+}
+.volume-transport label {
+  display: flex;
+  flex: 1 1 140px;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.volume-transport input {
+  min-width: 40px;
+  width: 100%;
+  accent-color: #68ddbd;
+}
+.volume-transport output {
+  font-variant-numeric: tabular-nums;
+}
+.volume-notes {
+  padding: 0 14px 12px;
+  color: #b7c9cc;
+  font-size: 12px;
+}
+.volume-notes p {
+  margin: 0 0 5px;
+}
+.volume-notes summary {
+  cursor: pointer;
+}
+.volume-notes a {
+  text-decoration: underline;
+}

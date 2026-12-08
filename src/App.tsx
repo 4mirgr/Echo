@@ -24,6 +24,18 @@ import {
   Video,
   X,
 } from "lucide-react";
+import { VolumeDisplay } from "./components/VolumeDisplay";
+import {
+  RecordedGuide,
+  VolumeProbeControls,
+} from "./components/ClinicalPractice";
+import {
+  clinicalStudies,
+  recordedPreset,
+  placeRecordedProbe,
+  matchRecordedPlane,
+  windows,
+} from "./sim/recorded-windows";
 import { initialState } from "./sim/types";
 import type { Mode, SimState, View, Settings, Scenario } from "./sim/types";
 import { viewQuality } from "./sim/anatomy";
@@ -86,21 +98,17 @@ const lessons = [
     icon: Activity,
   },
 ];
-const clinicalStudies: { view: View; scenario: Scenario; title: string }[] = [
-  { view: "A4C", scenario: "normal", title: "چهارحفره‌ای اپیکال · طبیعی" },
-  { view: "PLAX", scenario: "normal", title: "محور بلند پاراسترنال · طبیعی" },
-  { view: "PSAX", scenario: "normal", title: "محور کوتاه · سطح عضلات پاپیلری" },
-  {
-    view: "PLAX",
-    scenario: "mr",
-    title: "محور بلند · نارسایی میترال با داپلر رنگی",
-  },
-];
 function openingStudy(): SimState {
   return { ...initialState(), source: "reference" };
 }
 export default function App() {
   const [state, setState] = useState<SimState>(openingStudy);
+  const [clinicalMode, setClinicalMode] = useState<
+    "reference" | "acquisition" | "volume"
+  >("acquisition");
+  const [archiveFilename, setArchiveFilename] = useState<string>();
+  const [pose, setPose] = useState(() => recordedPreset());
+  const [volumeProbe, setVolumeProbe] = useState(() => initialState().probe);
   const [phase, setPhase] = useState(0.12);
   const [frozen, setFrozen] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -127,6 +135,43 @@ export default function App() {
   const dialogRef = useRef<HTMLElement>(null);
   const quality = viewQuality(state);
   const isModel = state.source === "model";
+  const isAcquisition = !isModel && clinicalMode === "acquisition";
+  const isVolume = !isModel && clinicalMode === "volume";
+  const isArchive = !isModel && clinicalMode === "reference";
+  const match = useMemo(() => matchRecordedPlane(pose), [pose]);
+  const candidateFilename =
+    isAcquisition && match.acquired ? match.nearest.filename : undefined;
+  const [steadyFilename, setSteadyFilename] = useState<string | undefined>(
+    clinicalStudies[0].filename,
+  );
+  useEffect(() => {
+    if (!candidateFilename) {
+      setSteadyFilename(undefined);
+      return;
+    }
+    const timer = window.setTimeout(
+      () => setSteadyFilename(candidateFilename),
+      180,
+    );
+    return () => window.clearTimeout(timer);
+  }, [candidateFilename]);
+  const archiveStudy = clinicalStudies.find((study) =>
+    archiveFilename
+      ? study.filename === archiveFilename
+      : study.modelView === state.view && study.scenario === state.scenario,
+  );
+  const displayedStudy = isAcquisition
+    ? match.acquired
+      ? match.nearest
+      : undefined
+    : archiveStudy;
+  const screenView = isVolume
+    ? "3D + t"
+    : isAcquisition
+      ? (displayedStudy?.label ?? "—")
+      : isArchive
+        ? (displayedStudy?.label ?? state.view)
+        : state.view;
   const matchingReference =
     isModel &&
     ((state.mode === "B" && state.scenario === "normal") ||
@@ -355,10 +400,29 @@ export default function App() {
     setRecording(true);
     setFrozen(false);
   };
-  const changeSource = (source: SimState["source"]) => {
+  const changeSource = (
+    source: SimState["source"] | "acquisition" | "volume",
+  ) => {
     if (recording) stopRecording();
     setReplaying(false);
-    setState((s) => ({ ...s, source }));
+    if (source !== "model") setClinicalMode(source);
+    if (source === "model") setArchiveFilename(undefined);
+    if (source === "reference" && isAcquisition) {
+      const current = match.nearest;
+      setArchiveFilename(current.filename);
+      setState((s) => ({
+        ...s,
+        source: "reference",
+        view: current.modelView ?? "A4C",
+        scenario: current.scenario,
+        mode: "B",
+      }));
+      return;
+    }
+    setState((s) => ({
+      ...s,
+      source: source === "model" ? "model" : "reference",
+    }));
   };
   const stepFrame = (direction: number) => {
     setFrozen(true);
@@ -368,6 +432,10 @@ export default function App() {
     if (recording) stopRecording();
     setReplaying(false);
     setState(openingStudy());
+    setClinicalMode("acquisition");
+    setPose(recordedPreset());
+    setVolumeProbe(initialState().probe);
+    setArchiveFilename(undefined);
     setPhase(0.12);
     setFrozen(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     setCompareStill(false);
@@ -474,8 +542,8 @@ export default function App() {
             </div>
             <h1>کارگاه اکوکاردیوگرافی</h1>
             <p>
-              فیلم یک معاینه را ببین یا برای تمرین حرکت پروب، مدل تعاملی را
-              انتخاب کن.
+              پروب را حرکت بده تا نمای اکو را پیدا کنی. برای برش پیوسته از تصویر
+              یک قلب، «برش از حجم واقعی» را انتخاب کن.
             </p>
           </div>
           <div className="heading-actions">
@@ -501,26 +569,34 @@ export default function App() {
             <span className="status-dot" />
             <strong>جلسهٔ تمرین</strong>
             <span className="dim-separator">/</span>
-            <span dir="ltr">TTE · {state.view}</span>
+            <span dir="ltr">TTE · {screenView}</span>
             <span className="tag">
-              {isModel ? "مدل تعاملی" : "فیلم مرجع واقعی"}
+              {isModel
+                ? "مدل تعاملی"
+                : isVolume
+                  ? "حجم واقعی"
+                  : isAcquisition
+                    ? "تمرین پنجره"
+                    : "فیلم مرجع واقعی"}
             </span>
           </div>
           <div className="case-select">
-            {!isModel ? (
+            {isVolume ? null : !isModel ? (
               <>
                 <label htmlFor="clinical-study">فیلم معاینه</label>
                 <select
                   id="clinical-study"
-                  value={clinicalStudies.findIndex(
-                    (study) =>
-                      study.view === state.view &&
-                      study.scenario === state.scenario,
-                  )}
+                  value={
+                    displayedStudy
+                      ? clinicalStudies.indexOf(displayedStudy)
+                      : -1
+                  }
                   onChange={(event) => {
                     const study = clinicalStudies[Number(event.target.value)];
                     if (!study) return;
-                    changeView(study.view);
+                    setClinicalMode("reference");
+                    setArchiveFilename(study.filename);
+                    changeView(study.modelView ?? "A4C");
                     setState((s) => ({
                       ...s,
                       scenario: study.scenario,
@@ -528,11 +604,9 @@ export default function App() {
                     }));
                   }}
                 >
-                  {!clinicalStudies.some(
-                    (study) =>
-                      study.view === state.view &&
-                      study.scenario === state.scenario,
-                  ) && <option value="-1">انتخاب فیلم موجود</option>}
+                  {!displayedStudy && (
+                    <option value="-1">انتخاب فیلم موجود</option>
+                  )}
                   {clinicalStudies.map((study, index) => (
                     <option key={index} value={index}>
                       {study.title}
@@ -579,42 +653,70 @@ export default function App() {
             )}
           </div>
         </div>
-        <div className="workstation-grid">
+        <div
+          className={`workstation-grid${isVolume ? " volume-workstation" : ""}`}
+        >
           <aside className="probe-column">
-            <ProbePanel
-              state={state}
-              disabled={!isModel || replaying}
-              onChange={(probe) => setState((s) => ({ ...s, probe }))}
-              onViewChange={changeView}
-            />
-            <div className="panel contact-summary">
-              <div>
-                <span className="small-icon">
-                  <Radio size={17} />
-                </span>
-                <strong>کیفیت پنجرهٔ آکوستیک</strong>
-                <b className={quality > 0.7 ? "good" : "warn"}>
-                  {isModel ? `${Math.round(quality * 100)}٪` : "مرجع"}
-                </b>
+            {isVolume ? (
+              <VolumeProbeControls
+                probe={volumeProbe}
+                onChange={setVolumeProbe}
+              />
+            ) : (
+              <ProbePanel
+                state={isAcquisition ? { ...state, probe: pose.probe } : state}
+                disabled={isArchive || replaying}
+                onChange={(probe) =>
+                  isAcquisition
+                    ? setPose((p) => ({ ...p, probe }))
+                    : setState((s) => ({ ...s, probe }))
+                }
+                onViewChange={changeView}
+                recorded={
+                  isAcquisition
+                    ? {
+                        window: pose.window,
+                        quality: match.quality,
+                        onPreset: (window) => setPose(recordedPreset(window)),
+                        onPlace: (x, y) =>
+                          setPose((previous) =>
+                            placeRecordedProbe(previous, x, y),
+                          ),
+                      }
+                    : undefined
+                }
+              />
+            )}
+            {!(isAcquisition || isVolume) && (
+              <div className="panel contact-summary">
+                <div>
+                  <span className="small-icon">
+                    <Radio size={17} />
+                  </span>
+                  <strong>کیفیت پنجرهٔ آکوستیک</strong>
+                  <b className={quality > 0.7 ? "good" : "warn"}>
+                    {isModel ? `${Math.round(quality * 100)}٪` : "مرجع"}
+                  </b>
+                </div>
+                <div className="quality-track">
+                  <i
+                    style={{
+                      width: isModel ? `${quality * 100}%` : "100%",
+                      background: quality > 0.7 ? "var(--accent)" : "#d9a764",
+                    }}
+                  />
+                </div>
+                <p>
+                  {!isModel
+                    ? "کنترل پروب برای فیلم ضبط‌شده فعال نیست."
+                    : quality > 0.8
+                      ? "تماس و جهت مناسب؛ آمادهٔ تنظیم تصویر."
+                      : quality > 0.4
+                        ? "با اصلاح زاویه و جای پروب، برش را بهتر کن."
+                        : "پنجره ضعیف است؛ تماس و وضعیت پروب را اصلاح کن."}
+                </p>
               </div>
-              <div className="quality-track">
-                <i
-                  style={{
-                    width: isModel ? `${quality * 100}%` : "100%",
-                    background: quality > 0.7 ? "var(--accent)" : "#d9a764",
-                  }}
-                />
-              </div>
-              <p>
-                {!isModel
-                  ? "کنترل پروب برای فیلم ضبط‌شده فعال نیست."
-                  : quality > 0.8
-                    ? "تماس و جهت مناسب؛ آمادهٔ تنظیم تصویر."
-                    : quality > 0.4
-                      ? "با اصلاح زاویه و جای پروب، برش را بهتر کن."
-                      : "پنجره ضعیف است؛ تماس و وضعیت پروب را اصلاح کن."}
-              </p>
-            </div>
+            )}
           </aside>
           <section className="imaging-column">
             <div className="panel imaging-panel">
@@ -625,6 +727,22 @@ export default function App() {
                   aria-label="منبع تصویر"
                 >
                   <button
+                    aria-pressed={isVolume}
+                    className={isVolume ? "selected" : ""}
+                    onClick={() => changeSource("volume")}
+                    disabled={replaying}
+                  >
+                    <ScanLine size={14} /> برش از حجم واقعی
+                  </button>
+                  <button
+                    aria-pressed={isAcquisition}
+                    className={isAcquisition ? "selected" : ""}
+                    onClick={() => changeSource("acquisition")}
+                    disabled={replaying}
+                  >
+                    <Target size={14} /> تمرین با فیلم واقعی
+                  </button>
+                  <button
                     aria-pressed={isModel}
                     className={isModel ? "selected" : ""}
                     onClick={() => changeSource("model")}
@@ -634,8 +752,8 @@ export default function App() {
                     مدل تعاملی
                   </button>
                   <button
-                    aria-pressed={!isModel}
-                    className={!isModel ? "selected" : ""}
+                    aria-pressed={isArchive}
+                    className={isArchive ? "selected" : ""}
                     onClick={() => changeSource("reference")}
                     disabled={replaying}
                   >
@@ -651,7 +769,11 @@ export default function App() {
                       ? "REPLAY"
                       : isModel
                         ? "LIVE MODEL"
-                        : "REFERENCE"}
+                        : isVolume
+                          ? "VOLUME"
+                          : isAcquisition
+                            ? "WINDOW"
+                            : "REFERENCE"}
                 </span>
               </div>
               {isModel && (
@@ -686,11 +808,15 @@ export default function App() {
                   <span>TEACHING ACQUISITION</span>
                 </div>
                 <div>
-                  <b>{state.view}</b>
+                  <b>{screenView}</b>
                   <span>
                     {isModel
                       ? `${state.settings.depth} cm · ${state.settings.frequency.toFixed(1)} MHz`
-                      : "ORIGINAL CINE"}
+                      : isVolume
+                        ? "VOLUME RESLICE"
+                        : isAcquisition
+                          ? "RECORDED PLANE"
+                          : "ORIGINAL CINE"}
                   </span>
                 </div>
               </div>
@@ -711,15 +837,43 @@ export default function App() {
                       })
                     }
                   />
+                ) : isVolume ? (
+                  <VolumeDisplay
+                    probe={volumeProbe}
+                    onProbeChange={setVolumeProbe}
+                  />
+                ) : isAcquisition && !match.acquired ? (
+                  <div className="unrecorded-plane" role="status">
+                    <ScanLine size={32} />
+                    <strong>
+                      {pose.probe.contact < 40
+                        ? "تماس پروب را بیشتر کن"
+                        : "در این زاویه فیلمی ثبت نشده است"}
+                    </strong>
+                    <span>نزدیک‌ترین نما · {match.nearest.title}</span>
+                    <span>
+                      پنجرهٔ {windows[pose.window].label} · چرخش{" "}
+                      {match.nearest.plane!.rotation}° · شیب{" "}
+                      {match.nearest.plane!.tilt}°
+                    </span>
+                    <span>جابجایی و حرکت گهواره‌ای را به صفر نزدیک کن.</span>
+                  </div>
+                ) : isAcquisition && candidateFilename !== steadyFilename ? (
+                  <div className="unrecorded-plane" role="status">
+                    در حال تنظیم نمای {match.nearest.label}…
+                  </div>
                 ) : (
                   <ReferencePlayer
                     view={state.view}
-                    scenario={state.scenario}
+                    scenario={isAcquisition ? "normal" : state.scenario}
+                    filename={displayedStudy?.filename}
                   />
                 )}
-                <span className="image-source-watermark">
-                  {isModel ? "MODELED ULTRASOUND" : "RECORDED REFERENCE"}
-                </span>
+                {isModel && (
+                  <span className="image-source-watermark">
+                    MODELED ULTRASOUND
+                  </span>
+                )}
               </div>
               {isModel && ["PW", "CW", "TDI", "M"].includes(state.mode) && (
                 <div className="spectrum-section">
@@ -902,36 +1056,47 @@ export default function App() {
               </div>
             )}
           </section>
-          <aside className="controls-column">
-            <ControlsPanel
-              state={state}
-              onChange={updateSettings}
-              disabled={!isModel || replaying}
-            />
-            <div className="panel heart-control">
-              <label htmlFor="heart-rate">
-                <Heart size={16} />
-                ضربان قلب مدل
-                <strong dir="ltr">
-                  {state.heartRate} <small>bpm</small>
-                </strong>
-              </label>
-              <input
-                id="heart-rate"
-                aria-label="Heart rate"
-                type="range"
-                min="40"
-                max="140"
-                step="1"
-                value={state.heartRate}
-                onChange={(e) =>
-                  setState((s) => ({ ...s, heartRate: Number(e.target.value) }))
-                }
-                disabled={!isModel || replaying}
-              />
-              <p>زمان مدل تغییر می‌کند؛ سرعت فیلم مرجع مستقل است.</p>
-            </div>
-          </aside>
+          {!isVolume && (
+            <aside className="controls-column">
+              {isAcquisition ? (
+                <RecordedGuide pose={pose} match={match} />
+              ) : (
+                <>
+                  <ControlsPanel
+                    state={state}
+                    onChange={updateSettings}
+                    disabled={!isModel || replaying}
+                  />
+                  <div className="panel heart-control">
+                    <label htmlFor="heart-rate">
+                      <Heart size={16} />
+                      ضربان قلب مدل
+                      <strong dir="ltr">
+                        {state.heartRate} <small>bpm</small>
+                      </strong>
+                    </label>
+                    <input
+                      id="heart-rate"
+                      aria-label="Heart rate"
+                      type="range"
+                      min="40"
+                      max="140"
+                      step="1"
+                      value={state.heartRate}
+                      onChange={(e) =>
+                        setState((s) => ({
+                          ...s,
+                          heartRate: Number(e.target.value),
+                        }))
+                      }
+                      disabled={!isModel || replaying}
+                    />
+                    <p>زمان مدل تغییر می‌کند؛ سرعت فیلم مرجع مستقل است.</p>
+                  </div>
+                </>
+              )}
+            </aside>
+          )}
         </div>
         <div
           className={`learning-grid ${!showPressure || !isModel ? "single" : ""}`}
@@ -1133,6 +1298,12 @@ export default function App() {
             {help === "guide" ? (
               <>
                 <p>
+                  در «تمرین با فیلم واقعی» با تغییر پنجره، چرخش و شیب پروب، فیلم
+                  مستقل همان نما را پیدا کن. در «برش از حجم واقعی» جابه‌جایی و
+                  زاویه دادن، صفحهٔ نمونه‌برداری از یک حجم ثبت‌شده را تغییر
+                  می‌دهد.
+                </p>
+                <p>
                   در «مدل تعاملی»، پروب را روی قفسهٔ سینه جابه‌جا کن یا از
                   اسلایدرها استفاده کن. چرخش، Tilt و Rock، صفحهٔ واقعی
                   نمونه‌برداری از مدل را تغییر می‌دهند.
@@ -1232,10 +1403,20 @@ export default function App() {
                   </li>
                 </ul>
                 <p>
-                  کلیپ‌ها: CardioNetworks / Vdbilt و AMC Echolab، منتشرشده در
-                  Wikimedia Commons با مجوز CC BY-SA 3.0. منابع هر کلیپ در
-                  پخش‌کننده نمایش داده می‌شوند. اصل فایل‌ها حفظ شده؛ GIF رنگی
-                  فقط پیش‌نمایش تبدیل‌شده است.
+                  فیلم‌های دوبعدی را CardioNetworks / Vdbilt و AMC Echolab با
+                  مجوز CC BY-SA 3.0 منتشر کرده‌اند. منبع و مجوز هر فیلم در
+                  پخش‌کننده در دسترس است.
+                </p>
+                <p>
+                  حجم واقعی از مجموعهٔ اکوکاردیوگرافی سه‌بعدی چندپنجره‌ای
+                  Peressutti و همکاران تهیه شده است.{" "}
+                  <a
+                    href="https://zenodo.org/records/30999"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    مجموعهٔ داده در Zenodo · CC0
+                  </a>
                 </p>
                 <a
                   className="text-button"

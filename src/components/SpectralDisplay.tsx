@@ -26,17 +26,95 @@ const RIGHT = W - 22;
 const CYCLE_SAMPLES = 480;
 const M_WIDTH = 280;
 const M_HEIGHT = 85;
-interface CycleCache {
-  key: string;
-  spectrum: SpectralSample[];
-  echoes: Float32Array | null;
-}
 const wrap = (v: number) => ((v % 1) + 1) % 1;
 const clamp = (n: number, low: number, high: number) =>
   Math.min(high, Math.max(low, n));
 function grain(x: number, y: number) {
   const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
   return n - Math.floor(n);
+}
+
+// Each point is sampled at the same discrete cardiac phase as the spectral
+// trace. Only compute phases used by the current sweep; retain them on replay.
+class MotionLines {
+  private rayKey = "";
+  private points: Vec3[] = [];
+  private sampled = new Uint8Array(CYCLE_SAMPLES);
+  private echoes = new Float32Array(CYCLE_SAMPLES * M_HEIGHT);
+  private shaded = new Uint8Array(CYCLE_SAMPLES);
+  readonly intensity = new Float64Array(CYCLE_SAMPLES * M_HEIGHT);
+  private gain = -1;
+  private quality = -1;
+  readonly grain = Float64Array.from(
+    { length: M_WIDTH * M_HEIGHT },
+    (_, i) => 0.4 + grain(Math.floor(i / M_HEIGHT), i % M_HEIGHT) * 0.65,
+  );
+
+  configure(state: SimState) {
+    const { x, y, rotation, tilt, rock } = state.probe;
+    const { gateLateral, sectorWidth, depth, gain } = state.settings;
+    const key = JSON.stringify([
+      state.view,
+      state.scenario,
+      x,
+      y,
+      rotation,
+      tilt,
+      rock,
+      gateLateral,
+      sectorWidth,
+      depth,
+    ]);
+    if (key !== this.rayKey) {
+      const plane = getPlane(state);
+      const angle = (gateLateral * sectorWidth * Math.PI) / 360;
+      const ray = plane.forward.map(
+        (v, i) => v * Math.cos(angle) + plane.right[i] * Math.sin(angle),
+      );
+      this.points = Array.from({ length: M_HEIGHT }, (_, y) => {
+        const distance = (y / (M_HEIGHT - 1)) * depth;
+        return [
+          plane.origin[0] + ray[0] * distance,
+          plane.origin[1] + ray[1] * distance,
+          plane.origin[2] + ray[2] * distance,
+        ];
+      });
+      this.sampled.fill(0);
+      this.shaded.fill(0);
+      this.rayKey = key;
+    }
+    const quality = viewQuality(state);
+    if (gain !== this.gain || quality !== this.quality) {
+      this.gain = gain;
+      this.quality = quality;
+      this.shaded.fill(0);
+    }
+  }
+
+  line(index: number, scenario: SimState["scenario"]) {
+    const offset = index * M_HEIGHT;
+    if (!this.sampled[index]) {
+      const phase = index / CYCLE_SAMPLES;
+      for (let y = 0; y < M_HEIGHT; y++) {
+        this.echoes[offset + y] = sampleAnatomy(
+          this.points[y],
+          phase,
+          scenario,
+        ).echo;
+      }
+      this.sampled[index] = 1;
+    }
+    if (!this.shaded[index]) {
+      for (let y = 0; y < M_HEIGHT; y++) {
+        const echo = this.echoes[offset + y];
+        this.intensity[offset + y] =
+          255 *
+          Math.pow(clamp(((echo * this.gain) / 55) * this.quality, 0, 1), 0.7);
+      }
+      this.shaded[index] = 1;
+    }
+    return offset;
+  }
 }
 
 export function SpectralDisplay({
@@ -47,7 +125,11 @@ export function SpectralDisplay({
   const ref = useRef<HTMLCanvasElement>(null);
   const lastDraw = useRef(0);
   const lastState = useRef<SimState | null>(null);
-  const cycleCache = useRef<CycleCache | null>(null);
+  const motionLines = useRef<MotionLines | null>(null);
+  const spectrumCache = useRef<{
+    key: string;
+    samples: (SpectralSample | undefined)[];
+  }>({ key: "", samples: [] });
   const mRaster = useRef<HTMLCanvasElement | null>(null);
   const mImage = useRef<ImageData | null>(null);
   const [fontReady, setFontReady] = useState(false);
@@ -71,69 +153,6 @@ export function SpectralDisplay({
     if (!ctx) return;
     ctx.direction = "ltr";
     const settings = state.settings;
-    // Replay supplies cloned states. Value-based keys avoid rebuilding an
-    // identical periodic acquisition for every recorded step or phase frame.
-    // Gain/sweep are display settings and do not alter the acquired velocity.
-    const acquisitionKey = JSON.stringify([
-      state.mode,
-      state.source,
-      state.view,
-      state.scenario,
-      state.probe,
-      state.heartRate,
-      settings.depth,
-      settings.sampleDepth,
-      settings.sampleWidth,
-      settings.gateLateral,
-      settings.sectorWidth,
-      settings.frequency,
-      settings.prf,
-      settings.baseline,
-      settings.wallFilter,
-      settings.invert,
-      settings.velocityScale,
-    ]);
-    if (cycleCache.current?.key !== acquisitionKey) {
-      const cache: CycleCache = {
-        key: acquisitionKey,
-        spectrum: [],
-        echoes: null,
-      };
-      if (state.mode === "M") {
-        const plane = getPlane(state);
-        const angle =
-          (settings.gateLateral * settings.sectorWidth * Math.PI) / 360;
-        const ray: Vec3 = [
-          plane.forward[0] * Math.cos(angle) + plane.right[0] * Math.sin(angle),
-          plane.forward[1] * Math.cos(angle) + plane.right[1] * Math.sin(angle),
-          plane.forward[2] * Math.cos(angle) + plane.right[2] * Math.sin(angle),
-        ];
-        const points: Vec3[] = Array.from({ length: M_HEIGHT }, (_, y) => {
-          const depth = (y / (M_HEIGHT - 1)) * settings.depth;
-          return [
-            plane.origin[0] + ray[0] * depth,
-            plane.origin[1] + ray[1] * depth,
-            plane.origin[2] + ray[2] * depth,
-          ];
-        });
-        cache.echoes = new Float32Array(CYCLE_SAMPLES * M_HEIGHT);
-        for (let p = 0; p < CYCLE_SAMPLES; p++) {
-          for (let y = 0; y < M_HEIGHT; y++) {
-            cache.echoes[p * M_HEIGHT + y] = sampleAnatomy(
-              points[y],
-              p / CYCLE_SAMPLES,
-              state.scenario,
-            ).echo;
-          }
-        }
-      } else {
-        cache.spectrum = Array.from({ length: CYCLE_SAMPLES }, (_, p) =>
-          spectralSample(state, p / CYCLE_SAMPLES),
-        );
-      }
-      cycleCache.current = cache;
-    }
-    const cache = cycleCache.current;
     const cycleIndex = (p: number) =>
       Math.round(wrap(p) * CYCLE_SAMPLES) % CYCLE_SAMPLES;
     const duration = (4 * 50) / settings.sweepSpeed;
@@ -146,7 +165,9 @@ export function SpectralDisplay({
     ctx.fillStyle = "#6f8996";
 
     if (state.mode === "M") {
-      const quality = viewQuality(state);
+      const lines =
+        motionLines.current ?? (motionLines.current = new MotionLines());
+      lines.configure(state);
       const rw = M_WIDTH;
       const rh = M_HEIGHT;
       const buffer =
@@ -155,16 +176,9 @@ export function SpectralDisplay({
         const t = wrap(
           phase - ((1 - x / (rw - 1)) * duration * state.heartRate) / 60,
         );
-        const offset = cycleIndex(t) * M_HEIGHT;
+        const offset = lines.line(cycleIndex(t), state.scenario);
         for (let y = 0; y < rh; y++) {
-          const echo = cache.echoes![offset + y];
-          const value =
-            255 *
-            Math.pow(
-              clamp(((echo * settings.gain) / 55) * quality, 0, 1),
-              0.7,
-            ) *
-            (0.4 + grain(x, y) * 0.65);
+          const value = lines.intensity[offset + y] * lines.grain[x * rh + y];
           const i = (y * rw + x) * 4;
           buffer.data[i] = value;
           buffer.data[i + 1] = value;
@@ -183,15 +197,37 @@ export function SpectralDisplay({
         ctx.fillText(`${d}`, LEFT - 9, TOP + (d / settings.depth) * height + 3);
       ctx.fillText("cm", LEFT - 8, 12);
     } else {
+      // Replay clones states. Equal acquisition settings reuse samples, and a
+      // moving gate samples just the visible phase bins on its new beam.
+      const acquisitionKey = JSON.stringify([
+        state.mode,
+        state.source,
+        state.view,
+        state.scenario,
+        state.probe,
+        state.heartRate,
+        settings.depth,
+        settings.sampleDepth,
+        settings.sampleWidth,
+        settings.gateLateral,
+        settings.sectorWidth,
+        settings.frequency,
+        settings.prf,
+        settings.baseline,
+        settings.wallFilter,
+        settings.invert,
+        settings.velocityScale,
+      ]);
+      if (spectrumCache.current.key !== acquisitionKey) {
+        spectrumCache.current = { key: acquisitionKey, samples: [] };
+      }
+      const samples = spectrumCache.current.samples;
       const prf = effectivePrf(settings.prf, settings.sampleDepth);
       const max =
         state.mode === "CW"
           ? settings.velocityScale
           : nyquistVelocity(prf, settings.frequency);
-      const lower =
-        state.mode === "CW"
-          ? (-1 + settings.baseline * 2) * max
-          : (-1 + settings.baseline * 2) * max;
+      const lower = (-1 + settings.baseline * 2) * max;
       const upper = lower + max * 2;
       const toY = (v: number) =>
         BOTTOM - ((v - lower) / (upper - lower)) * height;
@@ -226,7 +262,10 @@ export function SpectralDisplay({
         const t = wrap(
           phase - ((1 - x / width) * duration * state.heartRate) / 60,
         );
-        const sample = cache.spectrum[cycleIndex(t)];
+        const index = cycleIndex(t);
+        const sample =
+          samples[index] ??
+          (samples[index] = spectralSample(state, index / CYCLE_SAMPLES));
         if (
           !sample.valid ||
           Math.abs(sample.measuredVelocity) < settings.wallFilter / 100

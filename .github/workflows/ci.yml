@@ -43,7 +43,8 @@ jobs:
       - name: Check real cine, fonts, narrow layout and compatibility viewer on Firefox and WebKit
         run: |
           for browser in firefox webkit; do
-            npx playwright test --browser="$browser" tests/compatibility.spec.ts tests/typography.spec.ts tests/workstation.spec.ts --grep='disabled scripting|missing canvas|failed application import|newer native timeout|the first scan|mobile layout|woff|WOFF'
+            npx playwright test --browser="$browser" tests/compatibility.spec.ts tests/typography.spec.ts tests/workstation.spec.ts --grep='the simple viewer decodes|disabled scripting|missing canvas|failed application import|newer native timeout|the first scan|mobile layout|woff|WOFF'
+            npx playwright test --browser="$browser" tests/clinical-library.spec.ts tests/playback.spec.ts tests/probe-real-planes.spec.ts tests/volume.spec.ts
           done
       - uses: actions/upload-artifact@v4
         if: failure()

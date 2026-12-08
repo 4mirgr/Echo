@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { pathnameIsHostedEcho, siteAccountClient } from "../sim/site-account";
 import type { Scenario, View } from "../sim/types";
 import manifest from "../../research/media/manifest.json";
 import "./reference-player.css";
@@ -7,6 +8,7 @@ import "./reference-player.css";
 export interface ReferencePlayerProps {
   view: View;
   scenario: Scenario;
+  filename?: string;
 }
 
 const normalFiles: Record<View, string> = {
@@ -14,6 +16,14 @@ const normalFiles: Record<View, string> = {
   PSAX: "psax-papillary-normal.webm",
   A4C: "a4c-normal.webm",
 };
+
+export function getReferenceAssetByFilename(filename: string) {
+  return manifest.assets.find(
+    (asset) =>
+      asset.path === `research/media/${filename}` &&
+      asset.path.endsWith(".webm"),
+  );
+}
 
 /** A recorded case is never replaced with an unrelated normal recording. */
 export function getReferenceAsset(view: View, scenario: Scenario) {
@@ -23,11 +33,7 @@ export function getReferenceAsset(view: View, scenario: Scenario) {
       : scenario === "mr" && view === "PLAX"
         ? "plax-color-mr.webm"
         : undefined;
-  return filename
-    ? manifest.assets.find(
-        (asset) => asset.path === `research/media/${filename}`,
-      )
-    : undefined;
+  return filename ? getReferenceAssetByFilename(filename) : undefined;
 }
 
 type ReferenceAsset = NonNullable<ReturnType<typeof getReferenceAsset>>;
@@ -43,7 +49,8 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
     () => !("IntersectionObserver" in window),
   );
   const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [hasMetadata, setHasMetadata] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(asset.duration_seconds ?? 0);
@@ -54,12 +61,28 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
   const [paused, setPaused] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
-  const [format, setFormat] = useState<"webm" | "mp4">(() =>
-    document.createElement("video").canPlayType('video/webm; codecs="vp8"')
-      ? "webm"
-      : "mp4",
-  );
+  const [sources] = useState(() => {
+    const mp4 = asset.fallback_path;
+    if (!mp4) return [asset.path];
+    // Our fast-start H.264 encodes are smaller than the originals. Keep both
+    // paths even when the decoder reports only one: capability hints can lie.
+    const decoded = document
+      .createElement("video")
+      .canPlayType('video/mp4; codecs="avc1.42E01F"');
+    return decoded ? [mp4, asset.path] : [asset.path, mp4];
+  });
+  const [sourceIndex, setSourceIndex] = useState(0);
   const [retry, setRetry] = useState(0);
+  const failed = sourceIndex >= sources.length;
+  const handled = useRef<HTMLVideoElement | null>(null);
+  const renewed = useRef(false);
+  const retrySources = useCallback(() => {
+    setSessionExpired(false);
+    setPosterFailed(false);
+    setSourceIndex(0);
+    setBlocked(false);
+    setRetry((value) => value + 1);
+  }, []);
   const fpsParts = (asset.frame_rate ?? "1/1").split("/").map(Number);
   const fps = fpsParts[0] / (fpsParts[1] || 1);
   const frameCount = Math.max(
@@ -69,8 +92,7 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
   const lastFrameTime = (frameCount - 1) / fps;
   const fallbackPath = asset.fallback_path;
   const posterPath = asset.poster_path;
-  const sourcePath =
-    format === "mp4" && fallbackPath ? fallbackPath : asset.path;
+  const sourcePath = sources[Math.min(sourceIndex, sources.length - 1)];
   const url = mediaUrl(sourcePath);
   const poster = posterPath ? mediaUrl(posterPath) : undefined;
 
@@ -89,6 +111,95 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
     return () => observer.disconnect();
   }, [activated]);
 
+  const handleFailure = useCallback((video: HTMLVideoElement) => {
+    // The error event, play promise, and a stalled request can all report
+    // the same failure. A source may advance only once per video element.
+    if (video !== videoRef.current || handled.current === video) return;
+    handled.current = video;
+    if (video.currentTime > 0) pendingSeek.current = video.currentTime;
+    setLoaded(false);
+    setHasMetadata(false);
+    setPlaying(false);
+    setBuffering(false);
+    setBlocked(false);
+    setSourceIndex((index) => index + 1);
+  }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !activated || failed) return;
+    let timer: number | undefined;
+    function observeProgress() {
+      window.clearTimeout(timer);
+      if (!video || document.hidden) return;
+      if (
+        video.paused &&
+        !video.seeking &&
+        (video.readyState >= video.HAVE_CURRENT_DATA ||
+          (paused && video.readyState >= video.HAVE_METADATA))
+      )
+        return; // Mobile data-saving policies may defer the first frame until Play.
+      timer = window.setTimeout(() => handleFailure(video), 15000);
+    }
+    const events = [
+      "progress",
+      "loadedmetadata",
+      "loadeddata",
+      "playing",
+      "play",
+      "timeupdate",
+      "pause",
+      "seeking",
+      "seeked",
+    ];
+    events.forEach((name) => video.addEventListener(name, observeProgress));
+    document.addEventListener("visibilitychange", observeProgress);
+    observeProgress();
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((name) =>
+        video.removeEventListener(name, observeProgress),
+      );
+      document.removeEventListener("visibilitychange", observeProgress);
+      // A detached media element can keep decoding or fetching its old source.
+      if (!video.isConnected) {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      }
+    };
+  }, [activated, sourceIndex, retry, failed, paused, handleFailure]);
+
+  useEffect(() => {
+    if (!failed || !pathnameIsHostedEcho(window.location.pathname)) return;
+    const target = new URL(url, document.baseURI);
+    if (target.origin !== location.origin) return;
+    const controller = new AbortController();
+    // Native media errors hide the HTTP status. Show the sign-in action only
+    // when the mounted site's protected asset confirms the session expired.
+    void fetch(target, {
+      method: "HEAD",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (controller.signal.aborted || response.status !== 401) return;
+        if (!renewed.current) {
+          renewed.current = true;
+          const account = await siteAccountClient.getSession();
+          if (controller.signal.aborted) return;
+          if (account) {
+            retrySources();
+            return;
+          }
+        }
+        setSessionExpired(true);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [failed, url, retrySources]);
+
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !activated || failed) return;
@@ -103,35 +214,33 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
         if (active) setBlocked(false);
       })
       .catch((error) => {
-        if (
-          active &&
-          error?.name !== "AbortError" &&
-          error?.name !== "NotSupportedError"
-        )
-          setBlocked(true);
+        if (!active || error?.name === "AbortError") return;
+        if (error?.name === "NotSupportedError") handleFailure(video);
+        else if (error?.name === "NotAllowedError") setBlocked(true);
       });
     return () => {
       active = false;
     };
-  }, [activated, paused, format, retry, failed]);
+  }, [activated, paused, sourceIndex, retry, failed, handleFailure]);
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.playbackRate = rate;
-  }, [rate, format, retry, activated]);
+  }, [rate, sourceIndex, retry, activated]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !activated || !("requestVideoFrameCallback" in video)) return;
+    if (
+      !video ||
+      !activated ||
+      failed ||
+      !("requestVideoFrameCallback" in video)
+    )
+      return;
     let callback = 0;
-    let lastUpdate = -1;
     let active = true;
     const update: VideoFrameRequestCallback = (_now, metadata) => {
       if (!active) return;
       presentedTime.current = metadata.mediaTime;
-      if (Math.abs(metadata.mediaTime - lastUpdate) > 0.08) {
-        lastUpdate = metadata.mediaTime;
-        setTime(metadata.mediaTime);
-      }
       callback = video.requestVideoFrameCallback(update);
     };
     callback = video.requestVideoFrameCallback(update);
@@ -139,11 +248,11 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
       active = false;
       video.cancelVideoFrameCallback(callback);
     };
-  }, [activated, format, retry]);
+  }, [activated, sourceIndex, retry, failed]);
 
   function seekFrame(index: number) {
     const video = videoRef.current;
-    if (!video || !loaded || !Number.isFinite(index)) return;
+    if (!video || !hasMetadata || !Number.isFinite(index)) return;
     setPaused(true);
     video.pause();
     const frame = Math.max(0, Math.min(frameCount - 1, Math.round(index)));
@@ -172,22 +281,18 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
     } else {
       setPaused(false);
       // Retain a direct user-gesture play path when autoplay was denied.
-      if (activated) void video?.play().catch(() => setBlocked(true));
+      if (activated && video)
+        void video.play().catch((error) => {
+          if (video !== videoRef.current || error?.name === "AbortError")
+            return;
+          if (error?.name === "NotSupportedError") handleFailure(video);
+          else if (error?.name === "NotAllowedError") setBlocked(true);
+        });
     }
   }
 
-  function handleFailure(video: HTMLVideoElement) {
-    if (video !== videoRef.current) return;
-    pendingSeek.current = Number.isFinite(video.currentTime)
-      ? video.currentTime
-      : 0;
-    setLoaded(false);
-    setPlaying(false);
-    setBuffering(false);
-    if (format === "webm" && fallbackPath) setFormat("mp4");
-    else setFailed(true);
-  }
-
+  const waitingForFrame =
+    activated && !failed && !loaded && !(paused && hasMetadata);
   const title = `${asset.view} · ${asset.mode}`;
   const caseLabel =
     asset.clinical_context === "normal"
@@ -204,25 +309,23 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
         <strong dir="ltr">{title}</strong>
         <span>{caseLabel}</span>
       </div>
-      <div
-        className="reference-video-shell"
-        aria-busy={activated && !loaded && !failed}
-      >
+      <div className="reference-video-shell" aria-busy={waitingForFrame}>
         <video
-          key={`${format}-${retry}`}
+          key={`${sourceIndex}-${retry}`}
           ref={videoRef}
-          src={activated ? url : undefined}
+          src={activated && !failed ? url : undefined}
           poster={activated && !posterFailed ? poster : undefined}
           muted
           loop
           playsInline
-          preload="metadata"
+          preload={activated ? "auto" : "none"}
           width={asset.width}
           height={asset.height}
           hidden={failed}
           aria-label={`فیلم واقعی ${asset.view}، ${asset.mode}`}
           data-testid="reference-video"
           onLoadedMetadata={(event) => {
+            setHasMetadata(true);
             const actual = event.currentTarget.duration;
             if (Number.isFinite(actual)) {
               setDuration(actual);
@@ -237,7 +340,6 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
           }}
           onLoadedData={() => {
             setLoaded(true);
-            setFailed(false);
             setBuffering(false);
           }}
           onError={(event) => handleFailure(event.currentTarget)}
@@ -267,9 +369,9 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
             onError={() => setPosterFailed(true)}
           />
         )}
-        {activated && !loaded && !failed && (
+        {waitingForFrame && (
           <p className="reference-loading" role="status">
-            {format === "mp4"
+            {sourceIndex > 0
               ? "در حال بارگذاری فیلم سازگار…"
               : "در حال بارگذاری فیلم واقعی…"}
           </p>
@@ -277,25 +379,36 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
         {failed && (
           <div className="reference-error" role="alert">
             <p>
-              پخش فیلم برقرار نشد.
-              {poster && !posterFailed
+              {sessionExpired
+                ? "برای دسترسی به فیلم، دوباره وارد حساب سایت شوید."
+                : "پخش فیلم برقرار نشد."}
+              {!sessionExpired && poster && !posterFailed
                 ? " تصویر ثابت همان فیلم نمایش داده شده است."
-                : " دوباره تلاش کنید."}
+                : ""}
             </p>
             <button
               type="button"
               onClick={() => {
-                setFailed(false);
-                setBlocked(false);
-                setRetry((value) => value + 1);
+                renewed.current = false;
+                retrySources();
               }}
             >
               تلاش دوباره
             </button>
-            {fallbackPath && (
-              <a href={mediaUrl(fallbackPath)} target="_blank" rel="noreferrer">
-                باز کردن فیلم در مرورگر
+            {sessionExpired ? (
+              <a href="/pages/account.html?next=%2Fecho%2F">
+                ورود دوباره به حساب سایت
               </a>
+            ) : (
+              fallbackPath && (
+                <a
+                  href={mediaUrl(fallbackPath)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  باز کردن فیلم در مرورگر
+                </a>
+              )
             )}
           </div>
         )}
@@ -312,7 +425,7 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
         </button>
         <button
           type="button"
-          disabled={!loaded || failed}
+          disabled={!hasMetadata || failed}
           aria-label="فریم قبلی فیلم واقعی"
           onClick={() => stepFrame(-1)}
         >
@@ -320,7 +433,7 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
         </button>
         <button
           type="button"
-          disabled={!loaded || failed}
+          disabled={!hasMetadata || failed}
           aria-label="فریم بعدی فیلم واقعی"
           onClick={() => stepFrame(1)}
         >
@@ -352,7 +465,7 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
             max={lastFrameTime}
             step={1 / fps}
             value={Math.min(time, lastFrameTime)}
-            disabled={!loaded || failed}
+            disabled={!hasMetadata || failed}
             onChange={(event) => seekFrame(Number(event.target.value) * fps)}
           />
         </label>
@@ -381,7 +494,7 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
             </a>{" "}
             ·{" "}
             <a href={asset.license_url} target="_blank" rel="noreferrer">
-              CC BY-SA 3.0
+              {asset.license.replace("CC-", "CC ").replace(/-(\d)/, " $1")}
             </a>
           </p>
           <p>
@@ -394,8 +507,14 @@ function CinePlayer({ asset }: { asset: ReferenceAsset }) {
   );
 }
 
-export function ReferencePlayer({ view, scenario }: ReferencePlayerProps) {
-  const asset = getReferenceAsset(view, scenario);
+export function ReferencePlayer({
+  view,
+  scenario,
+  filename,
+}: ReferencePlayerProps) {
+  const asset = filename
+    ? getReferenceAssetByFilename(filename)
+    : getReferenceAsset(view, scenario);
   if (!asset)
     return (
       <section

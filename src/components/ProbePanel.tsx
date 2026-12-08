@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { Move, RotateCw, Navigation, CircleDot } from "lucide-react";
 import type { Probe, SimState, View } from "../sim/types";
+import { windows, type WindowName } from "../sim/recorded-windows";
 import { viewQuality } from "../sim/anatomy";
 import { SettingSlider } from "./ControlsPanel";
 import "./panels.css";
@@ -10,6 +11,12 @@ export interface ProbePanelProps {
   onChange: (probe: Probe) => void;
   onViewChange: (view: View) => void;
   disabled?: boolean;
+  recorded?: {
+    window: WindowName;
+    quality: number;
+    onPreset: (window: WindowName) => void;
+    onPlace: (x: number, y: number) => void;
+  };
 }
 const clamp = (value: number, low: number, high: number) =>
   Math.min(high, Math.max(low, value));
@@ -29,13 +36,18 @@ export function ProbePanel({
   onChange,
   onViewChange,
   disabled = false,
+  recorded,
 }: ProbePanelProps) {
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef(false);
   const p = state.probe;
-  const anchor = anchors[state.view];
+  const anchor = recorded
+    ? windows[recorded.window].anchor
+    : anchors[state.view];
   const point = [anchor[0] + p.x * 10, anchor[1] + p.y * 10];
-  const quality = Math.round(clamp(viewQuality(state), 0, 1) * 100);
+  const quality = Math.round(
+    clamp(recorded?.quality ?? viewQuality(state), 0, 1) * 100,
+  );
   const update = <K extends keyof Probe>(key: K, value: number) =>
     onChange({ ...p, [key]: value });
   const moveTo = (clientX: number, clientY: number) => {
@@ -46,6 +58,10 @@ export function ProbePanel({
     const offsetY = (bounds.height - 224 * scale) / 2;
     const x = (clientX - bounds.left - offsetX) / scale;
     const y = (clientY - bounds.top - offsetY) / scale;
+    if (recorded) {
+      recorded.onPlace(x, y);
+      return;
+    }
     onChange({
       ...p,
       x: Number(clamp((x - anchor[0]) / 10, -3, 3).toFixed(1)),
@@ -84,20 +100,37 @@ export function ProbePanel({
           PROBE
         </span>
       </div>
-      <div className="view-presets" role="group" aria-label="نمای استاندارد">
-        {(["PLAX", "PSAX", "A4C"] as View[]).map((view) => (
-          <button
-            key={view}
-            type="button"
-            aria-pressed={state.view === view}
-            className={state.view === view ? "is-active" : ""}
-            disabled={disabled}
-            onClick={() => onViewChange(view)}
-          >
-            <strong>{view}</strong>
-            <span>{viewNames[view]}</span>
-          </button>
-        ))}
+      <div
+        className={recorded ? "view-presets recorded-presets" : "view-presets"}
+        role="group"
+        aria-label="نمای استاندارد"
+      >
+        {recorded
+          ? (Object.keys(windows) as WindowName[]).map((window) => (
+              <button
+                key={window}
+                type="button"
+                className={recorded.window === window ? "is-active" : ""}
+                aria-pressed={recorded.window === window}
+                disabled={disabled}
+                onClick={() => recorded.onPreset(window)}
+              >
+                {windows[window].label}
+              </button>
+            ))
+          : (["PLAX", "PSAX", "A4C"] as View[]).map((view) => (
+              <button
+                key={view}
+                type="button"
+                aria-pressed={state.view === view}
+                className={state.view === view ? "is-active" : ""}
+                disabled={disabled}
+                onClick={() => onViewChange(view)}
+              >
+                <strong>{view}</strong>
+                <span>{viewNames[view]}</span>
+              </button>
+            ))}
       </div>
       <div className={`probe-visual${disabled ? " is-disabled" : ""}`}>
         <svg
@@ -225,6 +258,22 @@ export function ProbePanel({
               ANTERIOR / TEACHING MAP
             </text>
           </g>
+          {recorded &&
+            Object.entries(windows)
+              .filter(([key]) => key !== recorded.window)
+              .map(([key, item]) => (
+                <circle
+                  key={key}
+                  cx={item.anchor[0]}
+                  cy={item.anchor[1]}
+                  r="5"
+                  fill="#6ba299"
+                  stroke="#abd2c8"
+                  strokeWidth="1"
+                >
+                  <title>{item.label}</title>
+                </circle>
+              ))}
           <circle
             cx={anchor[0]}
             cy={anchor[1]}
@@ -302,7 +351,9 @@ export function ProbePanel({
       <div className="probe-quality">
         <div>
           <CircleDot size={12} />
-          <span>کیفیت پنجرهٔ مدل</span>
+          <span>
+            {recorded ? "هم‌راستایی با نزدیک‌ترین فیلم" : "کیفیت پنجرهٔ مدل"}
+          </span>
           <b dir="ltr">{quality}%</b>
         </div>
         <div className="quality-track">
@@ -322,7 +373,14 @@ export function ProbePanel({
       <div className="probe-slider-grid">
         {range("جابجایی افقی", "Probe X", "x", -3, 3, "cm", 0.1)}
         {range("جابجایی عمودی", "Probe Y", "y", -3, 3, "cm", 0.1)}
-        {range("چرخش", "Rotation", "rotation", -90, 90, "°")}
+        {range(
+          "چرخش",
+          "Rotation",
+          "rotation",
+          recorded ? -30 : -90,
+          recorded ? 150 : 90,
+          "°",
+        )}
         {range("شیب پروب", "Tilt", "tilt", -35, 35, "°")}
         {range("گهواره‌ای", "Rock", "rock", -35, 35, "°")}
         {range("تماس با پوست", "Contact", "contact", 0, 100, "%")}
