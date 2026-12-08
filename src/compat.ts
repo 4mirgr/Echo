@@ -68,12 +68,38 @@ export function enableFallbackPlayer(): void {
     }
     shell.textContent = "";
     shell.appendChild(video);
-    // This is a user gesture, never an automatic media request during startup.
-    const playback = video.play();
-    if (playback && typeof playback.catch === "function")
-      void playback.catch(() => {
-        // Native controls and the direct file links remain available.
-      });
+    const play = () => {
+      const playback = video.play();
+      // Native controls and the direct file links remain usable when
+      // platform autoplay policy requires another tap.
+      if (playback && typeof playback.catch === "function")
+        void playback.catch(() => {});
+    };
+    if (webm instanceof HTMLAnchorElement) {
+      // Some mobile players go idle before reading metadata and never emit
+      // error, so their native <source> iteration never reaches the next URL.
+      let timer = 0;
+      const arm = () => {
+        clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          stop();
+          if (video.readyState >= 2 || video.currentSrc === webm.href) return;
+          video.src = webm.href;
+          video.preload = "auto";
+          play();
+        }, 15_000);
+      };
+      const stop = () => {
+        clearTimeout(timer);
+        video.removeEventListener("progress", arm);
+        video.removeEventListener("loadeddata", stop);
+      };
+      video.addEventListener("progress", arm);
+      video.addEventListener("loadeddata", stop);
+      arm();
+    }
+    // A user selected the film. Initializing the page alone never fetches it.
+    play();
   });
 }
 

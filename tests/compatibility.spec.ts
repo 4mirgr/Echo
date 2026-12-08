@@ -67,12 +67,16 @@ test("the simple viewer decodes the alternate film after a broken MP4", async ({
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
   });
+  await page.clock.install();
+  const attempted = page.waitForRequest("**/media/a4c-normal.mp4");
   await page.route("**/media/a4c-normal.mp4", (route) =>
     route.fulfill({ contentType: "video/mp4", body: "unreadable MP4" }),
   );
   await page.goto("/");
   await page.locator("#compatibility-fallback summary").click();
   await page.locator("#compatibility-play").click();
+  await attempted;
+  await page.clock.fastForward(16_000);
   await expect
     .poll(() =>
       page.locator("#compatibility-player video").evaluate((node) => {
